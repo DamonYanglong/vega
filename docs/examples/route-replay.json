@@ -2,6 +2,7 @@
   "scenario": "two-groups-one-replay",
   "synthetic": true,
   "profile": { "corpId": "demo-org", "userId": "demo-reader" },
+  "scope": { "directMessages": true, "mentions": true, "selectedGroupIds": ["group-A"] },
   "target": { "host": "fake-host", "projectId": "demo-project" },
   "groups": [
     { "conversationId": "group-A", "displayName": "周报" },
@@ -17,8 +18,8 @@
   "events": [
     { "eventId": "evt-1", "kind": "mention-self", "conversationId": "group-A", "messageId": "A1" },
     { "eventId": "evt-2", "kind": "mention-self", "conversationId": "group-B", "messageId": "B1" },
-    { "eventId": "evt-3", "kind": "mention-self", "conversationId": "group-A", "messageId": "A2" },
-    { "eventId": "evt-4", "kind": "mention-self", "conversationId": "group-A", "messageId": "A1" }
+    { "eventId": "evt-3", "kind": "selected-group", "subscriptionGroupId": "group-A", "conversationId": "group-A", "messageId": "A2" },
+    { "eventId": "evt-4", "kind": "selected-group", "subscriptionGroupId": "group-A", "conversationId": "group-A", "messageId": "A1" }
   ],
   "approvals": [
     { "eventId": "evt-1", "includeIds": ["A0"] },

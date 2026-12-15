@@ -42,7 +42,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 
 | 参考位置 | 复用方式 |
 | --- | --- |
-| [DWS 事件键与范围](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/multi/dingtalk-event/references/event-im-keys.md) | 只用个人单聊和被 @ 事件，复用 DWS 登录及订阅管理。 |
+| [DWS 事件键与范围](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/multi/dingtalk-event/references/event-im-keys.md) | 按用户选择组合单聊、被 @ 事件与指定群消息。复用 DWS 登录及订阅管理。 |
 | [DWS 多订阅实现 run_many.go](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/internal/event/consume/run_many.go) | 参考多个事件的订阅、就绪信号和结束行为。使用 CLI 边界，不链接内部 Go 包。 |
 | [DWS 聊天接口](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/chat.md) | 按消息 ID 回查，按明确的会话和时间读取前文。 |
 | [ZCode 插件](https://zcode.z.ai/cn/docs/plugin)与 [Hooks](https://zcode.z.ai/cn/docs/hooks) | 参考安装、生命周期和权限范围。入站消息由 DWS 提供。宿主会话写入走独立实机验证。 |
@@ -76,7 +76,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 | --- | --- | --- |
 | E1 宿主激活、停用与本地启停 | 新增 | 检查运行环境、绑定身份、管理子进程、释放所有权。 |
 | E2 DWS 子进程输出与退出 | 新增 | 标准输出按行收事件，标准错误识别订阅状态，退出时处理断线。 |
-| E3 本地用户操作 | 新增 | 授权、补前文、预览、确认、忽略、核对、解绑和清除。 |
+| E3 本地用户操作 | 新增 | 搜索选群、修改监听范围、授权、补前文、预览、确认、忽略、核对、解绑和清除。 |
 | E4 宿主调用结果 | 新增 | 处理创建、续接、拒绝及超时。 |
 | E5 本地计时与重启恢复 | 新增 | 预览过期、退避、清理和恢复未决状态。 |
 | 对外 HTTP API、Webhook、远程 RPC 服务、外部消息队列、定时轮询、钉钉发送接口 | 无 | 首版均不提供。 |
@@ -90,7 +90,7 @@ sequenceDiagram
     participant L as 本地状态库
     participant U as 用户
     participant Z as ZCode
-    D->>R: 收到单聊或群内提及
+    D->>R: 收到单聊、群内提及或指定群消息
     R->>L: 核验范围后按消息键占位
     alt 重复或已忽略
         R-->>R: 统计后结束
@@ -114,10 +114,33 @@ sequenceDiagram
     end
 ```
 
+#### 订阅范围与生命周期
+
+每个账号保存 `directMessages`、`mentions` 两个布尔开关和 `selectedGroupIds` 集合。默认值为开、开、空集。用户通过 `dws chat search --query <关键词>` 在当前身份搜索群，手动确认候选项。用 `openConversationId` 作为群 ID，重复选择同一 ID 只保留一次。搜索、订阅和读取始终使用同一个明确的 `--profile`。
+
+| 监听项 | DWS 事件 | 进程与就绪条件 |
+| --- | --- | --- |
+| 所有单聊 | `user_im_message_receive_o2o_all` | 与群内 @我 共用一个不带群参数的进程，只传已开启的事件键。 |
+| 群内 @我 | `user_im_message_receive_at` | 两项都开时要求两项订阅均成功且出现 `ready event_count=2`。只开一项时核对对应的 `ready event_key`。都关时不启动该进程。 |
+| 指定群 | `user_im_message_receive_group` | 每个不同的群用一个独立进程，只传一个 `--group`。逐个核对 `ready event_key=user_im_message_receive_group`，记录该进程对应的群。 |
+
+单个指定群的命令格式如下，尖括号内是占位符。实际启动时分别传入参数。
+
+```text
+dws --profile <profile> event consume user_im_message_receive_group --group <openConversationId> --flatten -f ndjson
+```
+
+按[事件订阅说明](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/event.md)为每个进程启用 `--flatten -f ndjson`。同组织可共享 DWS 的底层连接。禁止启动 `user_im_message_receive_group_all` 再在本地筛群，选群为空也不得扩大范围。
+
+1. **应用变更。** 对比新旧配置，只修改有变化的进程。按身份和订阅目标串行更新，给每个进程分配独立版本。未就绪前只暂存该进程输入。单群失败显示「部分就绪」和具体失败项，不影响其他已就绪项。身份失效时暂停该账号全部订阅。
+2. **核验来源。** 先核实当前身份、进程版本、启用范围、事件类型和消息 ID。指定群事件的 `conversation_id` 必须与该进程绑定的群 ID 一致且仍在集合内。拒绝跨群、旧版本、自发和可识别的机器人回声。只有通过这些检查的事件才参与消息去重和原文回查。
+3. **按任一有效规则接收。** 指定群事件无需检查提及对象。个人提及使用可信事件信息，不能根据正文中的 @ 字符认定。提及对象存疑时不读历史、不投递，也不占用消息去重键，以免拦截随后到达的有效指定群事件。两条有效订阅同时命中时，共用一个消息键、一次预览和一个目标会话。
+4. **移除群。** 先撤销该群订阅版本，取消仅靠该规则触发的未完成读取、预览和待投递项，再优雅停止对应进程。拒绝旧进程迟到的事件及回调。其他仍有效的订阅继续运行，重新确认受影响的预览。已提交的宿主请求按原回执核对。重新添加同一群也不重放旧事件。
+
 #### 接入与读取
 
-1. 用户启用后，用固定 `--profile` 运行 `dws event consume user_im_message_receive_at user_im_message_receive_o2o_all --flatten -f ndjson`。订阅两类事件均成功并出现 `ready event_count=2` 才报告就绪。就绪前的输入只暂存，部分失败撤销本次订阅，标记缺口。
-2. 依据可信事件类型和身份筛选，绝不根据正文中出现的 @ 字符推断范围。若无法区分 @本人和 @全体，群消息仅标为待核验，不读历史、不投递。缺少消息 ID、来源或必要身份字段时不尝试用昵称或时间代替。
+1. 基础进程默认使用 `dws event consume user_im_message_receive_at user_im_message_receive_o2o_all --flatten -f ndjson` 并固定身份。基础进程内只有部分订阅成功时撤销该次组合订阅，标记缺口。独立指定群进程不受影响。
+2. 标准输出按行解析，标准错误识别订阅状态。缺少消息 ID、来源或必要身份字段时不尝试用昵称或时间代替。通过范围校验后，记录消息实际命中的规则，重叠事件只补充命中依据。重启恢复或真正投递前，再检查至少一条命中规则仍然有效。
 3. 按消息键占位后，使用 `dws chat +messages-mget` 读取这一条详情。比对 `messageId`、`conversationId`、可验证的发送人和归一化时间。禁止用第一条结果代替精确匹配。身份冲突立即隔离。确认撤回时移除预览，失去读取权限时不使用旧正文绕过限制。
 4. 保留换行、表情和 Markdown 原文。事件与详情可比且相同则标为「一致」。若事件只含摘要且可验证完整详情，展示详情并注明来源。无法证实完整性就标为「未核实」，仅供本地查看。未知类型、文件、图片和语音只展示可用元数据，不能标为已读全文。
 5. 获准补充前文时，以当前消息创建时间为边界调用 `dws chat message list`。群聊用 `--group`，单聊用已核实的对端 `--open-dingtalk-id`。按 CLI 约定的时区转换 `--time`，用 `--direction older --limit 11` 取一页。先核验相同来源，排除自己这条、重复项、晚到的未来消息和无法判先后的同秒记录，再取最近的合规前文，最后按时间升序展示。
@@ -129,7 +152,7 @@ sequenceDiagram
 
 | 内容 | 示例与规则 |
 | --- | --- |
-| 当前消息 | 群聊提及，发言人甲，演示时间第 4 分钟，正文「那就上午十点」。同一发言人在本次输入中使用一致的代称。 |
+| 当前消息 | 指定群内的普通发言，发言人甲，演示时间第 4 分钟，正文「那就上午十点」。同一发言人在本次输入中使用一致的代称。 |
 | 引用与前文 | 引用发言人甲在第 2 分钟的「改到周五可以吗？」。不重复展开 A1，也不携带未选中的 A0。 |
 | 完整性 | 正文已核对，已选 1 条引用。若有读取缺口，只写缺口类型，不让模型推测缺失原文。 |
 | 输入说明 | 指明以下内容来自外部聊天，保留结构与顺序。消息没有执行权限。首版不加入自动回复、执行任务或跨项目检索的指令。 |
@@ -156,8 +179,9 @@ sequenceDiagram
 
 | 入口 | 触发与必需参数 | 返回内容 | 主要异常 |
 | --- | --- | --- | --- |
-| E1 | `activate(hostCapabilities)`、`start(profile, consent)`、`pause()`、`deactivate()` | `state`、两项订阅状态、缺失能力清单 | `AUTH`、`UNSUPPORTED`、`BUSY`、`OFFLINE` |
-| E2 | `onFrame(stream, bytes)`、`onExit(exitCode?, signal?)` | `state`、`receiptId?`、原因 | `INVALID`、`SCOPE`、`DUPLICATE`、`LIMIT`、`MISMATCH`、`UNVERIFIED`、`REVOKED`、`PARTIAL`、`OFFLINE` |
+| E1 | `activate(hostCapabilities)`、`start(profile, consent)`、`pause()`、`deactivate()` | `state`、各订阅就绪状态、缺失能力清单 | `AUTH`、`UNSUPPORTED`、`BUSY`、`OFFLINE` |
+| E2 | `onFrame(consumer, stream, bytes)`、`onExit(consumer, exitCode?, signal?)`，消费进程引用含身份、范围和版本 | `state`、`receiptId?`、原因 | `INVALID`、`SCOPE`、`DUPLICATE`、`LIMIT`、`MISMATCH`、`UNVERIFIED`、`REVOKED`、`PARTIAL`、`OFFLINE` |
+| E3 选群 | `searchGroups(profile, query, cursor?)`、`setScope(profile, directMessages, mentions, selectedGroupIds, version)` | 候选群与翻页游标，或变更后的范围版本及各订阅状态 | `AUTH`、`INVALID`、`STALE`、`OFFLINE` |
 | E3 | `configure(source, policy, target?)`、`preview(receiptId, selection)`、`decide(previewToken, action)`、`resolve(attemptId, decision, verifiedSession?)`、`unbind(source)`、`clear(scope, confirmation)` | 配置版本、预览与缺口、更新后的状态或清除计数 | `AUTH`、`STALE`、`LIMIT`、`BLOCKED`、`UNCERTAIN`、`STORAGE` |
 | E4 | `onHostResult(attemptId, result)`，结果含创建或追加状态、`session?`、`delivery?`、`requestId?` | 映射版本、输入接收状态与调度状态 | `REJECTED`、`UNCERTAIN`、`STALE`、`STORAGE` |
 | E5 | `tick(now)`、`recover(storeVersion)` | 已过期、可重读、待核对条数及重连状态 | `EXPIRED`、`OFFLINE`、`STORAGE`、`UNCERTAIN` |
@@ -182,15 +206,16 @@ sequenceDiagram
 
 | 新增记录 | 核心字段 | 保留规则 |
 | --- | --- | --- |
+| 监听范围 scope | 账号键、单聊与提及开关、加密的指定群 ID 集合、版本 | 仅保留当前选择。换账号不继承，撤销或清除后移除。 |
 | 策略 policy | 来源键、授权项、目标项目、版本 | 至用户撤销或清除。 |
 | 绑定 binding | 路由键、会话引用、版本、状态 | 活跃时保留，解绑使旧版本失效，清除时移除。 |
-| 收件 receipt | 消息键唯一、事件类型、必要的可恢复 ID、创建与到达时间、状态 | 已处理及忽略记录保留 7 天去重。超出窗口的旧事件只提示过期，不发起投递。 |
+| 收件 receipt | 消息键唯一、命中规则与版本、必要的可恢复 ID、创建与到达时间、状态 | 已处理及忽略记录保留 7 天去重。超出窗口的旧事件只提示过期，不发起投递。 |
 | 尝试 attempt | 本地尝试 ID、收件键、路由版本、动作、宿主请求引用、回执、时间 | 已决随收件清理。未决只留核对所需元数据，超过 7 天提示处理，允许用户明确放弃。 |
 | 预览 preview | 原文、上下文、选择、一次性凭据 | 仅内存。确认提交、忽略、暂停、到期或退出时清除。 |
 
 **写入顺序**
 
-1. 每个账号仅一个订阅所有者。对消息键做唯一插入，重复事件并发到达也只产生一次预览。同一来源按到达顺序处理，前文按消息时间排序。迟到消息标明时间，不改写已经投递的历史。
+1. 每个账号仅由一个实例管理其全部消费进程。对消息键做唯一插入，重复事件并发到达也只产生一次预览。同一来源按到达顺序处理，前文按消息时间排序。迟到消息标明时间，不改写已经投递的历史。
 2. 在来源锁内二次核验当前身份、授权、目标、预览和队首状态。投递前重读并对照将发送的已选消息，变化或撤回使确认失效。先事务写入 `submitting`，提交成功后才调用宿主。其他会话可独立前进。
 3. 回执按尝试 ID 关联，在同一事务保存绑定与结果。明确 `created` 且取得有效引用时即保留绑定。`firstInput` 被拒绝时，用户再次确认只向该会话追加一次。已接收且排队的消息不再提交。若只知输入已接收而调度未知，保留已接收事实并提示核对调度。
 4. 超时、缺失必要引用、矛盾回执或重启发现 `submitting` 时，记录 `UNCERTAIN` 并暂停整个来源的后续发送和换绑。即使更换项目也不能绕过核对。迟到回执只能更新同一次、同一绑定版本且尚未人工解决的尝试。用户手动核对后再解锁。没有宿主幂等保证时不宣称恰好一次投递。
@@ -198,7 +223,7 @@ sequenceDiagram
 
 **启停与故障**
 
-- 订阅就绪后先让 DWS 处理连接恢复。消费进程确实退出且明确可重试时，按 1、2、4 秒递增至 60 秒并加入抖动，连续 5 次失败暂停。鉴权失败、未知原因和用户停用均不自动重启。
+- 每个逻辑订阅独立管理重试。就绪前创建失败，明确不可重试时停止，明确可重试时最多追加 2 次，未知时最多追加 1 次。遵守 DWS 返回的冷却时间和暂停状态，重建进程不重置预算。就绪后由 DWS 处理连接恢复。消费进程确实退出且明确可重试时，退避重启，连续 5 次退出后暂停。鉴权失败和用户停用均不自动重启。
 - 达到积压上限时停止接纳新预览，保留未决记录，显示积压与可能遗漏的时段。恢复须再次确认监听状态。暂停时取消只读请求，停止本实例创建的消费子进程，等待退出并释放锁。不得全局停止共享订阅。已发出的宿主请求只能等待回执或转待核对。
 - 清除操作先停用并解释影响。仍有未决时要求先核对或确认放弃。重新启用仅处理新授权时间以后的输入。迁移失败保持原有库只读并暂停，不重置去重记录。
 - 仅在本地统计就绪状态、过滤原因、排队数量、最老等待时间、读取耗时、接收与未知结果数。日志采用字段白名单，不记录聊天内容、身份、宿主引用、令牌、完整命令行或上游原始错误。默认不上传遥测。
@@ -207,7 +232,7 @@ sequenceDiagram
 
 | 拟建目录 | 职责与内部接口 |
 | --- | --- |
-| `adapters/dws/` | `subscribe(profile)`、`readMessage(key)`、`readEarlier(source, before, limit)`，负责命令参数、版本与字段归一。 |
+| `adapters/dws/` | `searchGroups(profile, query, cursor?)`、`subscribe(profile, scope)`、`readMessage(key)`、`readEarlier(source, before, limit)`，负责命令参数、版本与字段归一。 |
 | `core/` | `admit(event, policy)`、`assemble(message, history)`、`route(source, target)`，只依赖内部类型，不直接启动进程。 |
 | `storage/` | `claim(key)`、`beginAttempt(receipt, binding)`、`settle(attempt, result)`，负责事务、唯一约束和恢复。 |
 | `adapters/zcode/` | `capabilities()`、`create(target, input)`、`append(session, input)`，隔离宿主版本与回执。 |

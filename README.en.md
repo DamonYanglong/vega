@@ -14,7 +14,7 @@ Two project groups are discussing release dates. Someone mentions you in one of 
 
 ## Planned flow
 
-1. Receive incoming direct messages and personal group mentions through the [DingTalk Workspace CLI event stream](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/event.md). The first release excludes full-group subscriptions.
+1. Choose incoming direct messages, personal group mentions and specific groups independently through the [DingTalk Workspace CLI event stream](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/event.md). The first two are on by default. Selected groups also deliver ordinary messages without a mention. Turn off both defaults to listen only to selected groups.
 2. Deduplicate events and check the original message by ID. Flag missing, truncated, or inaccessible content.
 3. Add a bounded set of earlier messages from the same conversation, preserving quotes and chronological order.
 4. Preview the message, context and destination locally. After the user confirms, create or reuse a dedicated session for this organization, account and DingTalk conversation in the selected host project.
@@ -26,6 +26,6 @@ Local preview is the default. The user selects eligible conversations and approv
 
 ## First acceptance test
 
-Interleave messages from two fictional conversations, then replay the first event. Expect exactly two agent sessions, no shared context, and no extra agent turn for the duplicate.
+Select one of two groups with the same name. Deliver a mention from each group and an ordinary follow-up from the selected group. Replay the first mention through the group subscription. Expect two agent sessions, one follow-up in the original session and no extra turn for the duplicate.
 
 DingRelay is an independent project. It is not affiliated with DingTalk or ZCode.
