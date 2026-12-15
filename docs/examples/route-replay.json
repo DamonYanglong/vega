@@ -1,0 +1,37 @@
+{
+  "scenario": "two-groups-one-replay",
+  "synthetic": true,
+  "profile": { "corpId": "demo-org", "userId": "demo-reader" },
+  "target": { "host": "fake-host", "projectId": "demo-project" },
+  "groups": [
+    { "conversationId": "group-A", "displayName": "周报" },
+    { "conversationId": "group-B", "displayName": "周报" }
+  ],
+  "messages": [
+    { "conversationId": "group-A", "messageId": "A0", "sender": "author-A", "minute": 0, "text": "演示暂定周四" },
+    { "conversationId": "group-B", "messageId": "B0", "sender": "author-B", "minute": 1, "text": "文稿周三交" },
+    { "conversationId": "group-A", "messageId": "A1", "sender": "author-A", "minute": 2, "text": "改到周五可以吗？" },
+    { "conversationId": "group-B", "messageId": "B1", "sender": "author-B", "minute": 3, "text": "能提前吗？" },
+    { "conversationId": "group-A", "messageId": "A2", "sender": "author-A", "minute": 4, "text": "那就上午十点", "quoteId": "A1" }
+  ],
+  "events": [
+    { "eventId": "evt-1", "kind": "mention-self", "conversationId": "group-A", "messageId": "A1" },
+    { "eventId": "evt-2", "kind": "mention-self", "conversationId": "group-B", "messageId": "B1" },
+    { "eventId": "evt-3", "kind": "mention-self", "conversationId": "group-A", "messageId": "A2" },
+    { "eventId": "evt-4", "kind": "mention-self", "conversationId": "group-A", "messageId": "A1" }
+  ],
+  "approvals": [
+    { "eventId": "evt-1", "includeIds": ["A0"] },
+    { "eventId": "evt-2", "includeIds": ["B0"] },
+    { "eventId": "evt-3", "includeIds": ["A1"] }
+  ],
+  "expected": {
+    "calls": [
+      { "method": "create", "sessionId": "S-A", "messageId": "A1", "contextIds": ["A0"] },
+      { "method": "create", "sessionId": "S-B", "messageId": "B1", "contextIds": ["B0"] },
+      { "method": "append", "sessionId": "S-A", "messageId": "A2", "contextIds": ["A1"] }
+    ],
+    "duplicates": ["evt-4"],
+    "dingTalkWrites": 0
+  }
+}

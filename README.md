@@ -2,7 +2,7 @@
 
 让钉钉消息带着上下文，进入对应的 Agent 会话。
 
-[English](README.en.md) · [参与贡献](CONTRIBUTING.md) · [MIT License](LICENSE)
+[English](README.en.md) · [项目规划](docs/PLAN.md) · [技术设计](docs/DESIGN.md) · [验收用例](docs/ACCEPTANCE.md) · [参与贡献](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 **项目阶段**　设计中，暂无可安装版本。首个计划支持的宿主是 ZCode。
 
@@ -15,35 +15,38 @@ DingRelay 计划通过钉钉工作空间 CLI（DWS）接收事件，按需补齐
 ## 消息如何流转
 
 ```mermaid
-flowchart LR
+flowchart TD
   A["DWS 实时事件"] --> B["范围过滤与去重"]
-  B --> C["补齐同一会话的上下文"]
-  C --> D{"已有会话映射？"}
+  B --> C["核对正文，按授权补齐同一会话的上下文"]
+  C --> I["只读查询目标会话"]
+  I --> G["本地预览正文、前文和目标"]
+  G -->|确认且目标未变| D{"已有会话映射？"}
+  G -->|忽略| H["清除预览"]
   D -->|有| E["继续已有会话"]
   D -->|无| F["创建会话并保存映射"]
 ```
 
 | 环节 | 首版设计 |
 | --- | --- |
-| 接收 | 监听收到的单聊和群内 @我，默认不订阅全部群消息。 |
+| 接收 | 监听收到的单聊和群内 @我。首版不订阅全部群消息。 |
 | 核对 | 按消息 ID 回查原文。缺失、截断或无权访问的内容要明确标记。 |
 | 补充 | 在同一会话中读取有限条前文，保留引用关系，按时间排序。 |
-| 路由 | 用组织、当前账号和钉钉会话 ID 共同定位宿主会话。群名和昵称只用于展示。 |
+| 路由 | 按组织、当前账号和钉钉会话 ID 隔离来源，绑定指定宿主和项目内的专用会话。群名和昵称只用于展示。 |
 | 投递 | 首条消息创建会话，后续消息复用会话。区分已接收、已排队和投递结果未知。 |
 
 ## 开发边界
 
 - 收到的正文、引用和转发都属于外部输入。消息本身不能授权执行命令、访问文件或向外发送信息。
-- 接入模型前，需要由使用者选定允许投递的会话范围。首版不自动回发钉钉。
+- 首版计划默认只在本地预览。使用者选择允许投递的聊天，逐条确认发送内容和目标。首版不自动回发钉钉。
 - 测试使用虚构对话。提交问题时请移除聊天内容、账号标识、凭据和本地日志。
 
 ## 第一项验收
 
-用两个虚构的钉钉会话交错发送消息，再重复投递第一条事件。预期产生两个独立的 Agent 会话，每个会话只收到自己的上下文，重复事件不会多触发一轮处理。
+用[虚构样例](docs/examples/route-replay.json)交错输入两个钉钉会话的消息，确认投递后再重放第一条。预期产生两个独立的 Agent 会话，每个会话只收到自己的上下文，重复事件不会多触发一轮处理。
 
 ## 参考资料
 
-- [钉钉 DWS 事件订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/main/skills/mono/references/products/event.md)
+- [钉钉 DWS 事件订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/event.md)
 - [ZCode 插件文档](https://zcode.z.ai/cn/docs/plugin)
 
 DingRelay 是独立的开源项目，与钉钉和 ZCode 官方无隶属关系。
