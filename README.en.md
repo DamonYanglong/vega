@@ -6,7 +6,7 @@ Vega takes its name from the Weaver Girl star. Our goal is to weave related even
 
 [中文](README.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
 
-Read the [project plan](docs/PLAN.md), [technical design](docs/DESIGN.md) and [acceptance tests](docs/ACCEPTANCE.md) in Chinese.
+The [roadmap](docs/PLAN.md) proposes one local inbox with separate agent sessions. You could explicitly link a message and a pull request in a new session, or ask for a local alert without calling a model. These features are still in planning. See the [multi-source proposal](docs/MULTI-SOURCE.md), [current design](docs/DESIGN.md) and [acceptance tests](docs/ACCEPTANCE.md) in Chinese.
 
 **0.1.0-alpha.1** runs in ZCode on macOS. Build with Node.js 22.16+ or 24.
 

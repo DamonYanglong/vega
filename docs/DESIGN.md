@@ -1,6 +1,6 @@
-# Vega（织女）技术设计
+# Vega v0.1 技术设计 · 钉钉与 ZCode
 
-[项目规划](PLAN.md) · [验收用例](ACCEPTANCE.md) · [ZCode 实测记录](ZCODE-VERIFICATION.md) · [首页](../README.md)
+[产品规划](PLAN.md) · [首版计划](PLAN-v0.1.md) · [多来源设计草案](MULTI-SOURCE.md) · [验收用例](ACCEPTANCE.md) · [ZCode 实测记录](ZCODE-VERIFICATION.md) · [首页](../README.md)
 
 **实现状态**　[0.1.0-alpha.1](../INSTALL.md) 已实现 macOS 上的 ZCode 用户级扩展。将下面的规格作为完整 v0.1 验收目标。当前实现有以下边界。
 
@@ -296,4 +296,4 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 ## 8–9. 实施计划与风险
 
-见[项目规划](PLAN.md)中的部署范围、M0 至 M5 依赖、停止条件和回退策略。每次升级后复测加载、权限、目标恢复和回执。实测范围与待验证项见[实机验收表](ACCEPTANCE.md)。
+见[首版计划](PLAN-v0.1.md)中的部署范围、M0 至 M5 依赖、停止条件和回退策略。每次升级后复测加载、权限、目标恢复和回执。实测范围与待验证项见[实机验收表](ACCEPTANCE.md)。

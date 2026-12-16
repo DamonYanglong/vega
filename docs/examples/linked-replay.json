@@ -1,0 +1,57 @@
+{
+  "scenario": "one-release-two-routing-choices",
+  "synthetic": true,
+  "host": "fake-host",
+  "space": "demo-work",
+  "streams": {
+    "A": { "provider": "dingtalk", "tenant": "org-demo", "account": "reader-one", "object": "group-A", "title": "发布", "subscription": "selected-group" },
+    "B": { "provider": "dingtalk", "tenant": "org-demo", "account": "reader-one", "object": "group-B", "title": "发布", "subscription": "mention-self" },
+    "P": { "provider": "github", "tenant": "team-demo", "account": "reader-two", "object": "repo-demo/pull/42", "title": "周五发布", "subscription": "one-pull-request" }
+  },
+  "events": [
+    { "delivery": "e1", "stream": "A", "nativeId": "A1", "kind": "message", "text": "等演示仓库的 PR #42 合并再发版" },
+    { "delivery": "e2", "stream": "B", "nativeId": "B1", "kind": "message", "mentionSelf": true, "text": "周五能发吗？" },
+    { "delivery": "e3", "stream": "P", "nativeId": "merge-1", "kind": "merged", "revision": "demo-commit-1", "text": "演示仓库的 PR #42 已合并" },
+    { "delivery": "e4", "stream": "P", "nativeId": "merge-1", "kind": "merged", "revision": "demo-commit-1", "text": "演示仓库的 PR #42 已合并" },
+    { "delivery": "e5", "stream": "A", "nativeId": "A2", "kind": "message", "replyTo": "A1", "text": "那就上午十点" }
+  ],
+  "approvals": [
+    { "delivery": "e1", "include": [] },
+    { "delivery": "e2", "include": [] },
+    { "delivery": "e3", "include": [] },
+    { "delivery": "e5", "include": ["A1"] }
+  ],
+  "cases": [
+    {
+      "mode": "linked",
+      "links": [
+        { "matter": "friday", "stream": "A", "message": "A1", "directReplies": true },
+        { "matter": "friday", "stream": "P", "object": "repo-demo/pull/42" }
+      ],
+      "expected": {
+        "calls": [
+          { "delivery": "e1", "method": "create", "session": "S1", "context": [] },
+          { "delivery": "e2", "method": "create", "session": "S2", "context": [] },
+          { "delivery": "e3", "method": "append", "session": "S1", "context": [] },
+          { "delivery": "e5", "method": "append", "session": "S1", "context": ["A1"] }
+        ],
+        "duplicates": ["e4"],
+        "sourceWrites": 0
+      }
+    },
+    {
+      "mode": "isolated",
+      "links": [],
+      "expected": {
+        "calls": [
+          { "delivery": "e1", "method": "create", "session": "S1", "context": [] },
+          { "delivery": "e2", "method": "create", "session": "S2", "context": [] },
+          { "delivery": "e3", "method": "create", "session": "S3", "context": [] },
+          { "delivery": "e5", "method": "append", "session": "S1", "context": ["A1"] }
+        ],
+        "duplicates": ["e4"],
+        "sourceWrites": 0
+      }
+    }
+  ]
+}

@@ -4,9 +4,11 @@
 
 Vega 的名字取自织女星。我们希望把散落在聊天、邮件和代码仓库里的线索织成一段连贯的上下文。当前版本从钉钉开始，按聊天分别投递到 ZCode 专用会话。
 
-[English](README.en.md) · [项目规划](docs/PLAN.md) · [技术设计](docs/DESIGN.md) · [验收用例](docs/ACCEPTANCE.md) · [参与贡献](CONTRIBUTING.md) · [MIT License](LICENSE)
+[English](README.en.md) · [产品规划](docs/PLAN.md) · [多来源设计草案](docs/MULTI-SOURCE.md) · [首版设计](docs/DESIGN.md) · [验收用例](docs/ACCEPTANCE.md) · [参与贡献](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 **0.1.0-alpha.1 · macOS / ZCode**　可以从源码构建安装。侧栏收件箱支持所有单聊、群内 @我 和指定群普通消息。逐条核对并确认后，同一聊天的后续消息会进入同一个专用会话。插件不会回发钉钉。
+
+**[后续规划](docs/PLAN.md)**　让你在一个本地收件箱里跟进多件事。你可以为选中的群消息和 PR 建立一个共同会话，也可以只在条件满足时收到本地提醒。跨来源关联和条件提醒尚未实现。
 
 ## 快速试用
 

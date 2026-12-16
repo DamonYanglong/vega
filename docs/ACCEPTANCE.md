@@ -1,6 +1,8 @@
-# Vega 验收用例
+# Vega v0.1 验收用例
 
 [项目规划](PLAN.md) · [技术设计](DESIGN.md) · [虚构回放数据](examples/route-replay.json)
+
+本页只验收 DWS 到 ZCode 的独立聊天路由。后续[多来源验收草案](MULTI-SOURCE.md)另有[关联与独立模式对照样例](examples/linked-replay.json)。新样例暂未接入当前测试套件。
 
 **状态**　Alpha 的自动化测试和[ZCode 隔离实测](ZCODE-VERIFICATION.md)已覆盖主路径。下表描述完整版本的验收条件。每个 P0 和实机门槛仍需分别验证。
 
