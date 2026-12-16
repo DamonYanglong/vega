@@ -1,0 +1,45 @@
+name: Verify DingRelay
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.16.0', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+      - name: Verify the packaged entry and preview installer commands
+        run: |
+          node --input-type=module -e "import { activate, deactivate } from './build/dingrelay/entry.mjs'; if ([activate, deactivate].some(f => typeof f !== 'function')) process.exit(1)"
+          node build/install.mjs install --dry-run
+          node build/install.mjs update --dry-run
+          node build/install.mjs uninstall --dry-run
+      - run: npm run demo
+      - name: Archive the tested plugin
+        if: matrix.node == '24.x'
+        run: |
+          cd build
+          zip -q -X -r ../dingrelay.zip .
+          cd ..
+          sha256sum dingrelay.zip > dingrelay.zip.sha256
+      - uses: actions/upload-artifact@v4
+        if: matrix.node == '24.x'
+        with:
+          name: dingrelay-macos
+          path: |
+            dingrelay.zip
+            dingrelay.zip.sha256
+          if-no-files-found: error
