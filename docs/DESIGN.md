@@ -1,14 +1,16 @@
 # DingRelay 技术设计
 
-[项目规划](PLAN.md) · [验收用例](ACCEPTANCE.md) · [首页](../README.md)
+[项目规划](PLAN.md) · [验收用例](ACCEPTANCE.md) · [ZCode 实测记录](ZCODE-VERIFICATION.md) · [首页](../README.md)
+
+**设计决策**　首选 macOS 上的 ZCode 用户级扩展承载 DingRelay。ZCode 4.2.1 已能在后台向指定的本机会话追加消息，包括从桌面手动创建的普通会话。首版默认本地预览，写入前必须核实目标、限制工具权限并取得逐条确认。真实钉钉到模型的完整链路仍待联调。
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 0.1 草案，2026-12-15 |
-| 基于版本 | 首次设计，无历史技术方案。仓库当前只有项目说明和设计材料。 |
+| 文档版本 | 0.2 草案，2026-12-16。首个试用版本仍为 v0.1。 |
+| 基于版本 | [0.1 草案](https://github.com/DamonYanglong/dingrelay/blob/aee3ddf4436e80664bae837ed88dbab71dcd32a1/docs/DESIGN.md)，沿用指定群订阅、来源隔离和逐条确认。 |
 | 维护者 | DingRelay 贡献者 |
 | 涉及模块 | DWS 接入、内容核对、本地预览、路由与存储、ZCode 适配 |
-| 验证基线 | DWS 1.0.61、ZCode 桌面端 4.2.1。仅用于复现实验，兼容性待测。 |
+| 验证基线 | DWS 1.0.61 与 ZCode 桌面端 4.2.1 分开测试，尚未完成两者联调。ZCode 随附 CLI 0.18.4，测试扩展声明 `engines.zcode = ^1.4.0`、`protocols.sessions = 1`。 |
 
 ## 1. 需求背景
 
@@ -24,7 +26,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 | 触发事件 | 扁平事件的 `type`、`event_id`、`conversation_id`、`message_id` | 判断范围和消息身份，事件 ID 只用于短期关联。 |
 | 原文 | 事件 `content`、`sender`、`create_time` 和按 ID 返回的详情 | 在同一身份下核对消息、会话、发送人和时间。昵称仅展示。 |
 | 上下文 | `quoted_message`、`forward_messages`、同一聊天的定向历史结果 | 区分直接引用、历史前文、转发和缺失项。 |
-| 目标 | 用户选择的宿主、稳定项目标识、宿主返回的专用会话引用 | 投递前展示，写入前再次校验。聊天正文不能指定目标。 |
+| 目标 | 用户选择的宿主配置、工作区、稳定项目标识、新建意图或已有会话引用 | 预览前选定。写入前复核归属、会话 ID 与授权版本。聊天正文不能指定目标。 |
 
 ### 2.2 三个键
 
@@ -32,7 +34,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 | --- | --- | --- |
 | source | `(corpId, userId, conversationId)` | 一个来源。使用有类型的元组编码，ID 按不透明字符串处理，保留前导零。 |
 | message | `(source, messageId)` | 同一来源的同一消息只占一条收件记录。多种订阅重叠也共用这个键。 |
-| route | `(source, host, projectId)` | 每个来源同时只允许一个有效目标。目标中的 `sessionId` 不得绑定其他来源。 |
+| route | `(source, host, projectId)` | `host` 标识具体宿主配置。每个来源只允许一个有效目标，同一配置下的 `sessionId` 不得绑定其他来源。 |
 
 消息去重独立于目标变更。解绑或换项目不会把历史消息重新投过去。相同聊天改名仍沿用映射，重名聊天、不同账号或组织即使 ID 重合也隔离。首版不按主题词、昵称或模型推断路由。
 
@@ -45,7 +47,8 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 | [DWS 事件键与范围](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/multi/dingtalk-event/references/event-im-keys.md) | 按用户选择组合单聊、被 @ 事件与指定群消息。复用 DWS 登录及订阅管理。 |
 | [DWS 多订阅实现 run_many.go](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/internal/event/consume/run_many.go) | 参考多个事件的订阅、就绪信号和结束行为。使用 CLI 边界，不链接内部 Go 包。 |
 | [DWS 聊天接口](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/chat.md) | 按消息 ID 回查，按明确的会话和时间读取前文。 |
-| [ZCode 插件](https://zcode.z.ai/cn/docs/plugin)与 [Hooks](https://zcode.z.ai/cn/docs/hooks) | 参考安装、生命周期和权限范围。入站消息由 DWS 提供。宿主会话写入走独立实机验证。 |
+| [ZCode 插件](https://zcode.z.ai/cn/docs/plugin)与 [Hooks](https://zcode.z.ai/cn/docs/hooks) | 参考安装和生命周期。入站消息由 DWS 提供。 |
+| [ZCode 4.2.1 指定会话实验](ZCODE-VERIFICATION.md) | 复用扩展的授权、创建、定向加载、追加和等待接口。将版本差异封装在 ZCode 适配器内，升级后复测。 |
 
 ### 3.2 安全与权限
 
@@ -64,7 +67,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 | 前文 | 授权后查一次，最近 30 分钟，最多 10 条。引用与历史合计最多 16 KiB，优先直接引用，再取最近的完整消息。 |
 | 正文 | 当前文本投递上限 32 KiB，按 UTF-8 字节计算。超限仅预览并标明原因，禁止截断后冒充全文。 |
 | 资源 | 最多 4 个并发读取请求、2 条并行投递路由、每路由 1 个在途写入。待确认正文和上下文共用 8 MiB 内存预算，最多 100 项。 |
-| 时限 | 单次读取 5 秒，临时读失败最多重试 1 次。预览 15 分钟失效，宿主写入等待 30 秒后转待核对。 |
+| 时限 | 单次读取或等待首个快照最多 5 秒，临时读取失败最多再试 1 次。预览 15 分钟失效。写回执与操作结果各等待 30 秒，超时分别按接收未知或执行待核对处理。 |
 
 这些值属于本项目初始策略。投递还要校验宿主允许的输入大小和模型预算。无法容纳时先减少前文，展示实际差异并重新确认。正文仍放不下就停止投递。
 
@@ -74,11 +77,11 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 
 | 入口 | 变化 | 作用 |
 | --- | --- | --- |
-| E1 宿主激活、停用与本地启停 | 新增 | 检查运行环境、绑定身份、管理子进程、释放所有权。 |
-| E2 DWS 子进程输出与退出 | 新增 | 标准输出按行收事件，标准错误识别订阅状态，退出时处理断线。 |
-| E3 本地用户操作 | 新增 | 搜索选群、修改监听范围、授权、补前文、预览、确认、忽略、核对、解绑和清除。 |
-| E4 宿主调用结果 | 新增 | 处理创建、续接、拒绝及超时。 |
-| E5 本地计时与重启恢复 | 新增 | 预览过期、退避、清理和恢复未决状态。 |
+| E1 宿主激活、停用与本地启停 | 沿用 0.1 草案 | 检查运行环境、绑定身份、管理子进程、释放所有权。 |
+| E2 DWS 子进程输出与退出 | 沿用 0.1 草案 | 标准输出按行收事件，标准错误识别订阅状态，退出时处理断线。 |
+| E3 本地用户操作 | 修改 | 在选群、授权、预览、确认和解绑流程中加入显式选择已有会话，保留新建选项。 |
+| E4 宿主调用结果 | 修改 | 将单次写回执拆分为输入接收、调度和操作结果，按尝试及操作标识关联。 |
+| E5 目标加载、计时与重启恢复 | 修改 | 保留过期、退避和未决核对。增加已绑定目标的只读加载，不重放旧写入。 |
 | 对外 HTTP API、Webhook、远程 RPC 服务、外部消息队列、定时轮询、钉钉发送接口 | 无 | 首版均不提供。 |
 
 ### 4.2 核心业务流程
@@ -96,18 +99,33 @@ sequenceDiagram
         R-->>R: 统计后结束
     else 首次收到
         R->>D: 核对原文并按授权读取前文
-        R->>L: 只读查询映射和版本
-        R->>U: 预览内容、来源、目标和缺口
-        alt 用户确认且版本匹配
-            R->>L: 保存投递意图
-            alt 首条
-                R->>Z: 创建会话并携带首条输入
-            else 已绑定
-                R->>Z: 向指定会话追加输入
+        R->>L: 读取绑定和版本
+        opt 允许投递且尚未绑定
+            U->>R: 选择新建或明确指定已有会话
+        end
+        R->>U: 预览来源、实际内容、缺口和目标
+        alt 用户确认且允许投递
+            opt 已有会话
+                R->>Z: 只读核对目标并按 ID 加载一行
             end
-            Z-->>R: 返回回执或超时
-            R->>L: 一起保存映射与投递结果
-            R-->>U: 显示接收状态或请求核对
+            alt 准备成功且内容、目标与权限仍匹配
+                R->>L: 提交写入意图
+                alt 明确选择新建
+                    R->>Z: 创建会话并携带首条输入
+                else 指定或已绑定的已有会话
+                    R->>Z: 向该会话追加一次
+                end
+                Z-->>R: 写回执或超时
+                R->>L: 保存已核实的绑定、接收与调度状态
+                opt 已接收且具有匹配的操作引用
+                    R->>Z: 等待原操作
+                    Z-->>R: 操作结果或等待超时
+                    R->>L: 更新执行状态，保留接收事实
+                end
+                R-->>U: 显示结果或请求核对
+            else 准备失败或确认失效
+                R-->>U: 停止写入并说明原因
+            end
         else 用户忽略或预览失效
             R->>L: 更新状态并清除内存预览
         end
@@ -159,19 +177,41 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 #### 宿主与会话
 
-候选实现采用 TypeScript，分离 DWS 适配器、可离线测试的核心和 ZCode 用户级扩展。启动时探测子进程、存储、本地预览及会话权限的可用性。激活函数尽快返回，网络订阅在用户授权后异步建立。若无法在宿主中实现预览，M1 可先用独立的本地界面演示，禁止静默发送给模型。
+首选 TypeScript 实现，分离 DWS 适配器、可离线测试的核心和 ZCode 用户级扩展。桌面端通过本地市场加载带有 `extension` 声明的插件，触发 `onAvailable`。激活函数尽快返回，获准后异步启动订阅。短时子进程实验未覆盖持续监听。缺少安全的本地预览时，M1 可先用独立界面演示，禁止静默提交。
 
-下表为 ZCode 4.2.1 客户端中观察到的候选接口。具体类型、权限范围及返回值必须经过 H1–H4 验证。扩展 API 版本、桌面应用版本和会话协议版本分别记录。
+**选择目标**
 
-| 验证点 | 候选接口与处置 |
+- 默认在可核实的插件自有项目中新建专用会话。若用户主动指定已有会话，绑定前展示宿主配置、工作区、项目及可区分的会话标识。只使用用户选定的目标，禁止按标题自动匹配或遍历其他会话正文。
+- 绑定已有会话会沿用其原有历史。用户确认“仅本条”只限定这次从钉钉带入的内容。绑定前需提示这一点，核实该目标专供当前来源使用，并检查是否已被其他来源占用。解绑不会清空历史，禁止将旧会话转给其他来源。
+- 实验中手动创建的普通任务可以追加。它能否提供稳定项目身份、受限工具环境，仍需单独核实。首版只开放通过这些检查的目标，无法核实时保留本地预览。用户选定已有会话后，即使是该来源首次投递，也走追加路径。
+
+**ZCode 4.2.1 适配顺序**
+
+| 步骤 | 调用与判定 |
 | --- | --- |
-| 扩展加载 | `.zcode-plugin/plugin.json` 中的 `extension`，候选 `engines.zcode = ^1.4.0`、`protocols.sessions = 1`、`onAvailable` 和 ESM 入口。实际激活与停用都要验证。 |
-| 授权 | 评估 `sessions.write` 实际读写范围并向用户披露。按客户端静态线索，这一权限可读写本机任意会话，多个扩展可能共享进程且彼此缺乏隔离。专用会话限制由 DingRelay 自行实施。用户拒绝时不写入。 |
-| 新路由 | 优先限定在插件自有项目，核实项目后调用 `ctx.sessions.createSession`，携带首次确认的 `prompt`，候选模式 `guarded`。分别检查 `creation`、`session` 和 `firstInput`。 |
-| 已有路由 | 核实项目、会话引用和权限仍有效后调用 `ctx.sessions.sendToSession`，采用已验证的单一会话引用，检查 `admission`。无效时要求重新绑定。 |
-| 回执 | `delivery` 可能表示 `start_now`、`queued`、`none` 或 `unknown`。与输入接收状态分列。仅凭请求号、排队或返回会话 ID 不能认定处理完成。 |
+| 申请权限 | 用户主动启用投递时调用 `ctx.grants.request()`，检查 `granted` 含 `sessions.write`。会话读写范围可能覆盖当前配置的其他会话，界面还提示其他已启用扩展可能共享权限。DingRelay 自行执行来源和目标白名单。撤权使旧确认失效，停止相关读取与写入。 |
+| 新建并送入首条 | 在核实的自有项目调用 `ctx.sessions.createSession({ prompt, mode: "guarded" })`。分别检查 `creation`、`session` 和 `firstInput`，禁止对已接收的首条再追加。模式名无法证明实际工具权限。 |
+| 加载已有目标 | 用 `readSession` 核实目标归属。确认投递后，默认调用 `ctx.sessions.readRows({ sessionId, limit: 1 })`，只用于加载，不记录返回正文。也可订阅 `onDidChangeConversation` 并等待匹配 ID 的首次快照，在成功、超时、撤权和停用时释放订阅。无需自动打开窗口。 |
+| 定向追加 | 加载成功后复核授权、绑定版本和目标，在写入意图落库后调用 `ctx.sessions.sendToSession({ sessionId, prompt })`。也可用宿主原样返回的 `session` 引用寻址。每次只用一种方式，核对回执中的会话 ID。 |
+| 跟踪操作 | 保存回执后，若输入已接收且返回匹配的 `operation`，将其原样传给 `ctx.sessions.waitSessions({ operations: [operation], mode: "all", timeoutMs })`。按返回的 `commandId` 核对单项状态。禁止自行拼装操作引用。 |
 
-静态线索表明，创建非插件自有项目的会话时，显式指定 `mode` 可能被拒绝。H1 分别验证自有项目和其他项目。无法保证同等工具限制时，不开放其他项目。任何模式都必须实测工具权限。首版不依赖任意 `agentId` 唤醒、全局搜索会话、特定模型、后台常驻或模型完成事件。
+**重启后的加载与失败处理**
+
+在[主测试](ZCODE-VERIFICATION.md)中，重启后即使能读到历史，直接追加仍有三次返回 `rejected / none / proto.sessionNotFound`。用不同输入标记分别验证了读一行和等待订阅首个快照两种恢复方式。仅凭这个错误无法判定会话已被删除。
+
+1. 对已有目标，加载失败时停止本次准备，写入次数为零。窗口尚未就绪的 `host-unavailable` 与拒绝授权分开提示。撤权或 `not-granted` 立即停止，不能自动再次请求授权。
+2. 收到明确拒绝且原因为 `proto.sessionNotFound`，保留原绑定，提示核对项目、会话归属和加载状态。只有确认目标已失效才提示重新绑定。不得切换寻址方式再次发送、自动打开界面或新建替代会话。再次投递须重建预览并重新确认。
+3. 若写入是否被接收仍不明，进入待核对。加载成功、会话存在或后续操作超时都不能作为重发依据。已接收的输入即使执行失败也不得自动重投。
+
+**三种状态分别展示**
+
+| 维度 | 依据 | 判定 |
+| --- | --- | --- |
+| 输入接收 | 新建的 `firstInput` 或追加的 `admission` | 区分已接收、明确拒绝和未知。创建成功仅能确认会话存在。 |
+| 调度 | `delivery` | `start_now` 表示立即调度，`queued` 表示排队，`none` 与 `unknown` 分别表示未调度和状态未知。排队分支仍待实机验证。 |
+| 操作执行 | `waitSessions` 整体状态与原操作的单项状态 | 仅在目标一致且整体与对应操作均为 `completed` 时显示操作完成。明确失败单列。缺失、错配、超时或结果不明时显示执行待核对，保留已接收事实。 |
+
+本次实验用固定响应服务确认了请求上下文和回复落库。操作完成不保证模型正确理解任务。DingRelay 不依赖指定 `agentId`、固定模型、后台常驻或直接读取宿主数据库。
 
 ### 4.3 入口契约与错误处理
 
@@ -182,11 +222,15 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 | E1 | `activate(hostCapabilities)`、`start(profile, consent)`、`pause()`、`deactivate()` | `state`、各订阅就绪状态、缺失能力清单 | `AUTH`、`UNSUPPORTED`、`BUSY`、`OFFLINE` |
 | E2 | `onFrame(consumer, stream, bytes)`、`onExit(consumer, exitCode?, signal?)`，消费进程引用含身份、范围和版本 | `state`、`receiptId?`、原因 | `INVALID`、`SCOPE`、`DUPLICATE`、`LIMIT`、`MISMATCH`、`UNVERIFIED`、`REVOKED`、`PARTIAL`、`OFFLINE` |
 | E3 选群 | `searchGroups(profile, query, cursor?)`、`setScope(profile, directMessages, mentions, selectedGroupIds, version)` | 候选群与翻页游标，或变更后的范围版本及各订阅状态 | `AUTH`、`INVALID`、`STALE`、`OFFLINE` |
-| E3 | `configure(source, policy, target?)`、`preview(receiptId, selection)`、`decide(previewToken, action)`、`resolve(attemptId, decision, verifiedSession?)`、`unbind(source)`、`clear(scope, confirmation)` | 配置版本、预览与缺口、更新后的状态或清除计数 | `AUTH`、`STALE`、`LIMIT`、`BLOCKED`、`UNCERTAIN`、`STORAGE` |
-| E4 | `onHostResult(attemptId, result)`，结果含创建或追加状态、`session?`、`delivery?`、`requestId?` | 映射版本、输入接收状态与调度状态 | `REJECTED`、`UNCERTAIN`、`STALE`、`STORAGE` |
+| E3 | `configure(source, policy, target?)`、`selectTarget(source, target, version)`、`preview(receiptId, selection)`、`decide(previewToken, action)`、`resolve(attemptId, decision, verifiedSession?)`、`unbind(source)`、`clear(scope, confirmation)` | 配置版本、预览与缺口、更新后的状态或清除计数 | `AUTH`、`UNSUPPORTED`、`EXPIRED`、`STALE`、`LIMIT`、`BLOCKED`、`UNCERTAIN`、`STORAGE` |
+| E4 写入 | `onHostResult(attemptId, result)`，结果含创建或追加状态、`session?`、`delivery?`、`requestId?`、`operation?` | 绑定版本、接收与调度状态、是否可跟踪执行 | `REJECTED`、`UNCERTAIN`、`STALE`、`STORAGE` |
+| E4 执行 | `onOperationResult(attemptId, commandId, result)`，结果含整体与各操作状态 | 执行状态、待核对原因，保持原接收状态 | `STALE`、`UNCERTAIN`、`STORAGE` |
+| E5 加载 | `prepareTarget(target, version)`，仅用于已确认的已有目标 | 已加载的目标引用与版本，或停止原因 | `AUTH`、`OFFLINE`、`UNSUPPORTED`、`EXPIRED`、`STALE` |
 | E5 | `tick(now)`、`recover(storeVersion)` | 已过期、可重读、待核对条数及重连状态 | `EXPIRED`、`OFFLINE`、`STORAGE`、`UNCERTAIN` |
 
-`policy` 明确历史开关与投递许可。`selection` 包含选中的上下文 ID。`previewToken` 为一次性本地凭据，绑定消息键、预览内容摘要、路由版本、授权版本和有效期。`action` 取确认或忽略。`decision` 只允许人工核实已收到、确认未收到后重建预览、放弃三类。若首次创建结果未知且无法验证会话归属，只允许放弃该次并明确重新绑定，不自动扫描宿主。
+`target` 必含宿主配置、工作区、项目标识和动作（新建或绑定已有）。绑定已有时必须提供宿主会话引用和可核对的 ID。目标选择只登记意图，禁止触发模型。两种路径都要将目标和动作纳入确认范围。
+
+`policy` 明确历史开关与投递许可。`selection` 包含选中的上下文 ID。`previewToken` 为一次性本地凭据，绑定消息键、预览内容摘要、路由版本、授权版本和有效期。`action` 取确认或忽略。`decision` 只允许人工核实已收到、确认未收到后重建预览、放弃三类。确认未收到后重建预览仅适用于尚未确认接收的请求。若首次创建结果未知且无法验证会话归属，只允许放弃该次并明确重新绑定，不自动扫描宿主。
 
 | 内部原因码 | 含义和动作 |
 | --- | --- |
@@ -195,9 +239,9 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 | `LIMIT` / `EXPIRED` | 超预算或预览过期。清除过期内容，超限明确标出可操作范围。 |
 | `MISMATCH` / `UNVERIFIED` / `REVOKED` | 身份冲突、正文不确定、已撤回或不可再读。禁止投递。 |
 | `PARTIAL` | 前文不完整。展示缺口，仅允许用户确认可核实的内容。 |
-| `STALE` / `BLOCKED` | 目标、权限或预览已变更，或同来源已有未决请求。重新核对后才能提交。 |
+| `STALE` / `BLOCKED` | 目标、权限或预览已变更，目标已有其他归属，或同来源已有未决写入。重新核对后才能提交。 |
 | `BUSY` / `OFFLINE` | 实例冲突、积压或连接中断。限制流量、显示缺口并区分是否允许重连。 |
-| `REJECTED` / `UNCERTAIN` | 明确拒绝时允许手动再次确认。结果未知时冻结此来源的投递和换绑，禁止自动重发。 |
+| `REJECTED` / `UNCERTAIN` | 明确拒绝时允许重新预览并确认。写入接收未知时冻结来源投递与换绑。仅执行结果未知时保留接收事实，禁止重发。 |
 | `STORAGE` / `INTERNAL` | 无法可靠记账或内部异常。停止受影响的处理，保留已有状态并报告脱敏原因。 |
 
 ### 4.4 数据模型与恢复
@@ -208,18 +252,21 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 | --- | --- | --- |
 | 监听范围 scope | 账号键、单聊与提及开关、加密的指定群 ID 集合、版本 | 仅保留当前选择。换账号不继承，撤销或清除后移除。 |
 | 策略 policy | 来源键、授权项、目标项目、版本 | 至用户撤销或清除。 |
-| 绑定 binding | 路由键、会话引用、版本、状态 | 活跃时保留，解绑使旧版本失效，清除时移除。 |
+| 绑定 binding | 路由键、工作区、会话引用、目标来源（新建或指定）、版本、状态 | 绑定时检查目标唯一性。解绑保留防止跨来源复用所需的归属摘要，清除时移除。 |
 | 收件 receipt | 消息键唯一、命中规则与版本、必要的可恢复 ID、创建与到达时间、状态 | 已处理及忽略记录保留 7 天去重。超出窗口的旧事件只提示过期，不发起投递。 |
-| 尝试 attempt | 本地尝试 ID、收件键、路由版本、动作、宿主请求引用、回执、时间 | 已决随收件清理。未决只留核对所需元数据，超过 7 天提示处理，允许用户明确放弃。 |
+| 尝试 attempt | 本地尝试 ID、收件键、路由版本、动作、请求与操作引用、接收、调度、执行、时间 | 已决随收件清理。未决只留核对所需元数据，超过 7 天提示处理，允许用户明确放弃。 |
 | 预览 preview | 原文、上下文、选择、一次性凭据 | 仅内存。确认提交、忽略、暂停、到期或退出时清除。 |
+
+操作引用按敏感标识加密。只保留核对所需字段，禁止把完整宿主响应、会话历史或加载得到的行存入状态库。清除归属摘要后不能靠本地记录证明旧会话归属，重新启用时无法独立核实归属的旧会话不得绑定。
 
 **写入顺序**
 
 1. 每个账号仅由一个实例管理其全部消费进程。对消息键做唯一插入，重复事件并发到达也只产生一次预览。同一来源按到达顺序处理，前文按消息时间排序。迟到消息标明时间，不改写已经投递的历史。
-2. 在来源锁内二次核验当前身份、授权、目标、预览和队首状态。投递前重读并对照将发送的已选消息，变化或撤回使确认失效。先事务写入 `submitting`，提交成功后才调用宿主。其他会话可独立前进。
-3. 回执按尝试 ID 关联，在同一事务保存绑定与结果。明确 `created` 且取得有效引用时即保留绑定。`firstInput` 被拒绝时，用户再次确认只向该会话追加一次。已接收且排队的消息不再提交。若只知输入已接收而调度未知，保留已接收事实并提示核对调度。
-4. 超时、缺失必要引用、矛盾回执或重启发现 `submitting` 时，记录 `UNCERTAIN` 并暂停整个来源的后续发送和换绑。即使更换项目也不能绕过核对。迟到回执只能更新同一次、同一绑定版本且尚未人工解决的尝试。用户手动核对后再解锁。没有宿主幂等保证时不宣称恰好一次投递。
-5. 重启后，未曾提交且在有效期内的收件仅在重新核验身份和读取权限后按 ID 恢复，重新生成预览。任何旧确认都失效。收件记录无法补全的离线时段显示为缺口，禁止用无范围查询补齐。
+2. 在来源锁内核实身份、授权、目标、预览和队首状态。已有目标先做只读加载。提交前重读选中的钉钉消息，变化或撤回使确认失效。在同一事务核对绑定版本、确认有效期及目标归属，为指定目标按 `(host, sessionId)` 唯一占位，并写入 `submitting`。冲突方返回 `BLOCKED`，不调用宿主写接口。仅在事务提交成功后发出创建或追加请求。
+3. 回执按尝试 ID 和目标关联，在同一事务保存已核实的绑定及结果。已指定的目标若与回执不符，保留原绑定并转入待核对。新建返回 `created` 时先核实项目和会话引用，再登记唯一归属。引用缺失或冲突时冻结来源。`firstInput` 被拒绝时，用户再次确认只向该会话追加一次。已接收且排队的消息不再提交。若只知输入已接收而调度未知，保留已接收事实并提示核对调度。
+4. 在接收回执落库后再等待操作。已接收时即使等待超时或缺少操作引用，也只核对执行进度，不能重新提交。操作结果必须匹配尝试、绑定版本和原操作标识。旧结果不得覆盖新状态。写入回执与执行等待使用独立计时器。
+5. 写入回执超时、缺失必要的目标引用、矛盾回执或重启发现 `submitting` 时，记录 `UNCERTAIN` 并暂停整个来源的后续发送和换绑。即使更换项目也不能绕过核对。迟到回执只能更新同一次、同一绑定版本且尚未人工解决的尝试。用户手动核对后再解锁。没有宿主幂等保证时不宣称恰好一次投递。
+6. 重启后，未曾提交且在有效期内的收件仅在重新核验身份和读取权限后按 ID 恢复，重新生成预览。任何旧确认都失效。收件记录无法补全的离线时段显示为缺口，禁止用无范围查询补齐。
 
 **启停与故障**
 
@@ -235,7 +282,7 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 | `adapters/dws/` | `searchGroups(profile, query, cursor?)`、`subscribe(profile, scope)`、`readMessage(key)`、`readEarlier(source, before, limit)`，负责命令参数、版本与字段归一。 |
 | `core/` | `admit(event, policy)`、`assemble(message, history)`、`route(source, target)`，只依赖内部类型，不直接启动进程。 |
 | `storage/` | `claim(key)`、`beginAttempt(receipt, binding)`、`settle(attempt, result)`，负责事务、唯一约束和恢复。 |
-| `adapters/zcode/` | `capabilities()`、`create(target, input)`、`append(session, input)`，隔离宿主版本与回执。 |
+| `adapters/zcode/` | `capabilities()`、`prepareTarget(target, version)`、`create(target, input)`、`append(session, input)`、`wait(operation)`，隔离版本及回执差异。 |
 | `preview/` 与 `extension/` | 本地展示、用户动作、授权、生命周期与状态。 |
 | `tests/` | 虚构事件、模拟 DWS 与宿主、可控时钟、故障注入及兼容性报告。 |
 
@@ -245,4 +292,4 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 ## 8–9. 实施计划与风险
 
-见[项目规划](PLAN.md)中的部署范围、M0 至 M5 依赖、停止条件和回退策略。首次修订需记录宿主与 DWS 的实测版本、验证结论及与当前假设的差异。
+见[项目规划](PLAN.md)中的部署范围、M0 至 M5 依赖、停止条件和回退策略。每次升级后复测加载、权限、目标恢复和回执。实测范围与待验证项见[实机验收表](ACCEPTANCE.md)。
