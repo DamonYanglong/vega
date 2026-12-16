@@ -1,6 +1,6 @@
 # 参与 DingRelay
 
-项目处于设计阶段，欢迎在 [Issues](https://github.com/DamonYanglong/dingrelay/issues) 讨论事件处理、会话隔离和宿主适配。
+项目处于 Alpha 开发阶段。请使用 Node.js 22.16+ 或 24，提交前运行 `npm ci`、`npm test`、`npm run demo` 和 `npm run package`。欢迎在 [Issues](https://github.com/DamonYanglong/dingrelay/issues) 讨论事件处理、会话隔离和宿主适配。
 
 ## 如何描述问题
 

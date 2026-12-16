@@ -2,15 +2,19 @@
 
 [项目规划](PLAN.md) · [验收用例](ACCEPTANCE.md) · [ZCode 实测记录](ZCODE-VERIFICATION.md) · [首页](../README.md)
 
-**设计决策**　首选 macOS 上的 ZCode 用户级扩展承载 DingRelay。ZCode 4.2.1 已能在后台向指定的本机会话追加消息，包括从桌面手动创建的普通会话。首版默认本地预览，写入前必须核实目标、限制工具权限并取得逐条确认。真实钉钉到模型的完整链路仍待联调。
+**实现状态**　[0.1.0-alpha.1](../INSTALL.md) 已实现 macOS 上的 ZCode 用户级扩展。将下面的规格作为完整 v0.1 验收目标。当前实现有以下边界。
+
+- 从左侧导航打开收件箱，界面只调用本地视图工具。收到事件后更新待处理数字。关闭面板后继续收件，暂停后才能修改范围。重启需要主动连接并重新开始。
+- 真实投递只接受本机自有项目，创建时指定 `build`。用户确认前需自行核实工具权限。无法核实工具隔离时只使用预览。历史可读或可直接追加的普通任务仍不开放绑定。
+- 当前更改范围会释放全部旧订阅和预览。增量配置、系统通知、离线补查及严格工具隔离仍是目标。实验与真实账号验证的差异见[实测记录](ZCODE-VERIFICATION.md)。
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 0.2 草案，2026-12-16。首个试用版本仍为 v0.1。 |
+| 文档版本 | 0.3，2026-12-16。首个试用版本仍为 v0.1。 |
 | 基于版本 | [0.1 草案](https://github.com/DamonYanglong/dingrelay/blob/aee3ddf4436e80664bae837ed88dbab71dcd32a1/docs/DESIGN.md)，沿用指定群订阅、来源隔离和逐条确认。 |
 | 维护者 | DingRelay 贡献者 |
 | 涉及模块 | DWS 接入、内容核对、本地预览、路由与存储、ZCode 适配 |
-| 验证基线 | DWS 1.0.61 与 ZCode 桌面端 4.2.1 分开测试，尚未完成两者联调。ZCode 随附 CLI 0.18.4，测试扩展声明 `engines.zcode = ^1.4.0`、`protocols.sessions = 1`。 |
+| 验证基线 | DWS 1.0.61 的命令与事件契约、ZCode 桌面端 4.2.1 的隔离投递已分别测试。界面联调使用合成 DWS。ZCode 随附 CLI 0.18.4，测试扩展声明 `engines.zcode = ^1.4.0`、`protocols.sessions = 1`。 |
 
 ## 1. 需求背景
 
@@ -177,7 +181,7 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 #### 宿主与会话
 
-首选 TypeScript 实现，分离 DWS 适配器、可离线测试的核心和 ZCode 用户级扩展。桌面端通过本地市场加载带有 `extension` 声明的插件，触发 `onAvailable`。激活函数尽快返回，获准后异步启动订阅。短时子进程实验未覆盖持续监听。缺少安全的本地预览时，M1 可先用独立界面演示，禁止静默提交。
+使用 TypeScript 实现，分离 DWS 适配器、可离线测试的核心和 ZCode 用户级扩展。桌面端通过本地市场加载带有 `extension` 声明的插件，触发 `onAvailable`。激活函数尽快返回，获准后异步启动订阅。使用应用级视图注册本地工具，独立于 Agent 工具。离线演示只使用内存数据。
 
 **选择目标**
 
@@ -190,8 +194,8 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 | 步骤 | 调用与判定 |
 | --- | --- |
 | 申请权限 | 用户主动启用投递时调用 `ctx.grants.request()`，检查 `granted` 含 `sessions.write`。会话读写范围可能覆盖当前配置的其他会话，界面还提示其他已启用扩展可能共享权限。DingRelay 自行执行来源和目标白名单。撤权使旧确认失效，停止相关读取与写入。 |
-| 新建并送入首条 | 在核实的自有项目调用 `ctx.sessions.createSession({ prompt, mode: "guarded" })`。分别检查 `creation`、`session` 和 `firstInput`，禁止对已接收的首条再追加。模式名无法证明实际工具权限。 |
-| 加载已有目标 | 用 `readSession` 核实目标归属。确认投递后，默认调用 `ctx.sessions.readRows({ sessionId, limit: 1 })`，只用于加载，不记录返回正文。也可订阅 `onDidChangeConversation` 并等待匹配 ID 的首次快照，在成功、超时、撤权和停用时释放订阅。无需自动打开窗口。 |
+| 新建并送入首条 | 在核实的自有项目调用 `ctx.sessions.createSession({ prompt, mode: "build" })`。分别检查 `creation`、`session` 和 `firstInput`，禁止对已接收的首条再追加。4.2.1 中 `guarded` 对应自主执行，禁止用于该路径。`build` 对应变更前确认，仍需核实已放行的工具。 |
+| 加载已有目标 | 用 `readSession` 核实目标归属。确认投递后，默认调用 `ctx.sessions.readRows({ sessionId, limit: 1 })`，只用于加载，不记录返回正文。再订阅 `onDidChangeInteractions`，要求匹配 ID 的快照模式为 `build`，在成功、超时、撤权和停用时释放订阅。无需自动打开窗口。 |
 | 定向追加 | 加载成功后复核授权、绑定版本和目标，在写入意图落库后调用 `ctx.sessions.sendToSession({ sessionId, prompt })`。也可用宿主原样返回的 `session` 引用寻址。每次只用一种方式，核对回执中的会话 ID。 |
 | 跟踪操作 | 保存回执后，若输入已接收且返回匹配的 `operation`，将其原样传给 `ctx.sessions.waitSessions({ operations: [operation], mode: "all", timeoutMs })`。按返回的 `commandId` 核对单项状态。禁止自行拼装操作引用。 |
 
@@ -246,7 +250,7 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 ### 4.4 数据模型与恢复
 
-拟采用本地 SQLite 事务存储，M0 验证宿主支持、锁和升级能力。状态目录只对当前系统用户开放，使用系统密钥库保护敏感标识的加密密钥。索引使用带密钥的摘要，可恢复 ID 和会话引用采用认证加密。密钥不可用或无法保证单写者时关闭持久化投递。数据库、备份和密钥不入仓库。
+使用 `node:sqlite` 事务和独占锁，数据库模式版本为 1。状态目录只对当前系统用户开放，使用系统密钥库保护敏感标识的加密密钥。索引使用带密钥的摘要，可恢复 ID 和会话引用采用认证加密。密钥不可用或无法保证单写者时关闭持久化投递。数据库、备份和密钥不入仓库。
 
 | 新增记录 | 核心字段 | 保留规则 |
 | --- | --- | --- |
@@ -277,14 +281,14 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 ### 4.5 模块边界
 
-| 拟建目录 | 职责与内部接口 |
+| 当前模块 | 职责与内部接口 |
 | --- | --- |
-| `adapters/dws/` | `searchGroups(profile, query, cursor?)`、`subscribe(profile, scope)`、`readMessage(key)`、`readEarlier(source, before, limit)`，负责命令参数、版本与字段归一。 |
-| `core/` | `admit(event, policy)`、`assemble(message, history)`、`route(source, target)`，只依赖内部类型，不直接启动进程。 |
-| `storage/` | `claim(key)`、`beginAttempt(receipt, binding)`、`settle(attempt, result)`，负责事务、唯一约束和恢复。 |
-| `adapters/zcode/` | `capabilities()`、`prepareTarget(target, version)`、`create(target, input)`、`append(session, input)`、`wait(operation)`，隔离版本及回执差异。 |
-| `preview/` 与 `extension/` | 本地展示、用户动作、授权、生命周期与状态。 |
-| `tests/` | 虚构事件、模拟 DWS 与宿主、可控时钟、故障注入及兼容性报告。 |
+| [src/dws.ts](../src/dws.ts) 与 [src/dws/](../src/dws) | 查询账号和群、固定订阅身份、读取事件、核实详情与前文。 |
+| [src/relay.ts](../src/relay.ts) 与 [src/context.ts](../src/context.ts) | 范围、去重、正文与引用、一次性确认、回执和超时。 |
+| [src/store.ts](../src/store.ts) 与 [src/vault.ts](../src/vault.ts) | 事务、唯一约束、密钥、加密存储和恢复。 |
+| [src/zcode.ts](../src/zcode.ts) | 授权、归属、模式、后台加载、创建、追加和等待。 |
+| [src/entry.ts](../src/entry.ts) 与 [plugin/inbox.html](../plugin/inbox.html) | 应用视图、用户操作、授权和生命周期。 |
+| [test/](../test) | 事件回放、模拟 DWS 与宿主、可控时钟和故障注入。 |
 
 ## 5–7. 行为规范、测试与验收
 
