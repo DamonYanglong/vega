@@ -71,7 +71,7 @@ function main() {
   run('marketplace', 'add', market, '--scope', 'user')
   if (action === 'update') run('marketplace', 'update', name)
   run(action, id, '--scope', 'user')
-  if (!dry) console.log('请重启 ZCode，并从左侧导航打开 DingRelay。')
+  if (!dry) console.log('请重启 ZCode，并从左侧导航打开 Vega。')
 }
 try {
   main()

@@ -1,6 +1,8 @@
-# DingRelay
+# Vega (织女)
 
-Route DingTalk messages and their conversation context to the right agent session.
+Give your agent the conversation behind each message.
+
+Vega takes its name from the Weaver Girl star. Our goal is to weave related events from chat, email and code repositories into a coherent history. The current version routes DingTalk messages and their context to a dedicated ZCode session for each conversation.
 
 [中文](README.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
 
@@ -16,7 +18,7 @@ npm run package
 node build/install.mjs install
 ```
 
-Restart ZCode, open **DingRelay** from the left sidebar and choose **体验离线演示** for an offline simulation. The demo uses fictional messages, an in-memory database and simulated sessions. The plugin UI is in Chinese. See the [installation guide](INSTALL.md) and [changes](CHANGELOG.md).
+Restart ZCode, open **Vega** from the left sidebar and choose **体验离线演示** for an offline simulation. The demo uses fictional messages, an in-memory database and simulated sessions. The plugin UI is in Chinese. See the [installation guide](INSTALL.md) and [changes](CHANGELOG.md).
 
 For live preview, sign in to the DingTalk Workspace CLI, choose **连接本机 DWS**, select the account and confirm the subscription scope. Closing the view keeps the subscription active. Pause before changing scope or uninstalling. Run `node build/install.mjs update` to update, or `node build/install.mjs uninstall` to remove the extension while keeping its data.
 
@@ -42,4 +44,4 @@ Local preview is the default. The user selects eligible conversations and approv
 
 Select one of two groups with the same name. Deliver a mention from each group and an ordinary follow-up from the selected group. Replay the first mention through the group subscription. Expect two agent sessions, one follow-up in the original session and no extra turn for the duplicate.
 
-DingRelay is an independent project. It is not affiliated with DingTalk or ZCode.
+Vega is an independent project. It is not affiliated with DingTalk or ZCode.

@@ -1,4 +1,4 @@
-name: Verify DingRelay
+name: Verify Vega
 on: [push, pull_request]
 permissions:
   contents: read
@@ -32,14 +32,14 @@ jobs:
         if: matrix.node == '24.x'
         run: |
           cd build
-          zip -q -X -r ../dingrelay.zip .
+          zip -q -X -r ../vega.zip .
           cd ..
-          sha256sum dingrelay.zip > dingrelay.zip.sha256
+          sha256sum vega.zip > vega.zip.sha256
       - uses: actions/upload-artifact@v4
         if: matrix.node == '24.x'
         with:
-          name: dingrelay-macos
+          name: vega-macos
           path: |
-            dingrelay.zip
-            dingrelay.zip.sha256
+            vega.zip
+            vega.zip.sha256
           if-no-files-found: error

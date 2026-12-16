@@ -1,8 +1,8 @@
 {
   "name": "dingrelay",
   "version": "0.1.0-alpha.1",
-  "description": "钉钉消息收件箱，在本地预览并逐条确认投递到 ZCode 专用会话。",
-  "slots": { "nav.primary": [{ "id": "messages", "title": "DingRelay", "target": { "view": "inbox" } }] },
+  "description": "Vega（织女）的钉钉收件箱，在本地预览并逐条确认投递到 ZCode 专用会话。",
+  "slots": { "nav.primary": [{ "id": "messages", "title": "Vega", "target": { "view": "inbox" } }] },
   "extension": {
     "engines": { "zcode": "^1.4.0" },
     "main": "./entry.mjs",
@@ -10,8 +10,8 @@
     "grants": ["sessions.write"],
     "protocols": { "sessions": 1, "rows": 4 },
     "contributes": {
-      "commands": [{ "id": "inbox", "title": "DingRelay · 打开钉钉收件箱" }],
-      "views": [{ "id": "inbox", "title": "DingRelay", "scope": "app" }]
+      "commands": [{ "id": "inbox", "title": "Vega · 打开钉钉收件箱" }],
+      "views": [{ "id": "inbox", "title": "Vega", "scope": "app" }]
     }
   }
 }

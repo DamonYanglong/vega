@@ -1,6 +1,6 @@
-# 参与 DingRelay
+# 参与 Vega
 
-项目处于 Alpha 开发阶段。请使用 Node.js 22.16+ 或 24，提交前运行 `npm ci`、`npm test`、`npm run demo` 和 `npm run package`。欢迎在 [Issues](https://github.com/DamonYanglong/dingrelay/issues) 讨论事件处理、会话隔离和宿主适配。
+项目处于 Alpha 开发阶段。请使用 Node.js 22.16+ 或 24，提交前运行 `npm ci`、`npm test`、`npm run demo` 和 `npm run package`。欢迎在 [Issues](https://github.com/DamonYanglong/vega/issues) 讨论事件处理、会话隔离和宿主适配。
 
 ## 如何描述问题
 
@@ -12,6 +12,6 @@
 
 ## Contributing
 
-Use [Issues](https://github.com/DamonYanglong/dingrelay/issues) to discuss the design. Include relevant versions, a minimal example with fictional data, and the expected and observed results. Test duplicate delivery, account changes, and groups with identical names when changing routing.
+Use [Issues](https://github.com/DamonYanglong/vega/issues) to discuss the design. Include relevant versions, a minimal example with fictional data, and the expected and observed results. Test duplicate delivery, account changes, and groups with identical names when changing routing.
 
 Keep private links, real messages, account identifiers, credentials, and raw diagnostic logs out of issues, commits, and pull requests.

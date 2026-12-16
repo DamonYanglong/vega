@@ -1,4 +1,4 @@
-# DingRelay 技术设计
+# Vega（织女）技术设计
 
 [项目规划](PLAN.md) · [验收用例](ACCEPTANCE.md) · [ZCode 实测记录](ZCODE-VERIFICATION.md) · [首页](../README.md)
 
@@ -11,8 +11,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档版本 | 0.3，2026-12-16。首个试用版本仍为 v0.1。 |
-| 基于版本 | [0.1 草案](https://github.com/DamonYanglong/dingrelay/blob/aee3ddf4436e80664bae837ed88dbab71dcd32a1/docs/DESIGN.md)，沿用指定群订阅、来源隔离和逐条确认。 |
-| 维护者 | DingRelay 贡献者 |
+| 基于版本 | [0.1 草案](https://github.com/DamonYanglong/vega/blob/aee3ddf4436e80664bae837ed88dbab71dcd32a1/docs/DESIGN.md)，沿用指定群订阅、来源隔离和逐条确认。 |
+| 维护者 | Vega 贡献者 |
 | 涉及模块 | DWS 接入、内容核对、本地预览、路由与存储、ZCode 适配 |
 | 验证基线 | DWS 1.0.61 的命令与事件契约、ZCode 桌面端 4.2.1 的隔离投递已分别测试。界面联调使用合成 DWS。ZCode 随附 CLI 0.18.4，测试扩展声明 `engines.zcode = ^1.4.0`、`protocols.sessions = 1`。 |
 
@@ -61,7 +61,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 - **禁止**将消息拼入命令行、路径、插件配置或控制指令。程序以固定可执行文件和独立参数启动 DWS，校验 ID 和选项边界，不经过 shell，不把正文放入进程参数。
 - **禁止**自动下载附件、跟随外部链接、递归展开转发、跨群补查、扫描其他宿主会话或向钉钉回发。
 - **禁止**用高权限模式绕过确认。将来信、展示名、引用及历史作为序列化的外部数据放入固定模板，不允许它们控制工具或授予权限。模板本身无法阻止提示注入。若宿主无法强制禁用工具或对危险操作逐次要求用户独立授权，关闭写入。
-- 接收端不增加云服务。DWS 会与钉钉通信，确认后的正文可能由宿主写入历史或发往其模型服务。DingRelay 的清除操作仅覆盖自身数据。
+- 接收端不增加云服务。DWS 会与钉钉通信，确认后的正文可能由宿主写入历史或发往其模型服务。Vega 的清除操作仅覆盖自身数据。
 
 ### 3.3 初始资源预算
 
@@ -93,7 +93,7 @@ DWS 的一次事件、钉钉里的一条消息和宿主里的一轮输入是三�
 ```mermaid
 sequenceDiagram
     participant D as DWS
-    participant R as DingRelay
+    participant R as Vega
     participant L as 本地状态库
     participant U as 用户
     participant Z as ZCode
@@ -193,7 +193,7 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 
 | 步骤 | 调用与判定 |
 | --- | --- |
-| 申请权限 | 用户主动启用投递时调用 `ctx.grants.request()`，检查 `granted` 含 `sessions.write`。会话读写范围可能覆盖当前配置的其他会话，界面还提示其他已启用扩展可能共享权限。DingRelay 自行执行来源和目标白名单。撤权使旧确认失效，停止相关读取与写入。 |
+| 申请权限 | 用户主动启用投递时调用 `ctx.grants.request()`，检查 `granted` 含 `sessions.write`。会话读写范围可能覆盖当前配置的其他会话，界面还提示其他已启用扩展可能共享权限。Vega 自行执行来源和目标白名单。撤权使旧确认失效，停止相关读取与写入。 |
 | 新建并送入首条 | 在核实的自有项目调用 `ctx.sessions.createSession({ prompt, mode: "build" })`。分别检查 `creation`、`session` 和 `firstInput`，禁止对已接收的首条再追加。4.2.1 中 `guarded` 对应自主执行，禁止用于该路径。`build` 对应变更前确认，仍需核实已放行的工具。 |
 | 加载已有目标 | 用 `readSession` 核实目标归属。确认投递后，默认调用 `ctx.sessions.readRows({ sessionId, limit: 1 })`，只用于加载，不记录返回正文。再订阅 `onDidChangeInteractions`，要求匹配 ID 的快照模式为 `build`，在成功、超时、撤权和停用时释放订阅。无需自动打开窗口。 |
 | 定向追加 | 加载成功后复核授权、绑定版本和目标，在写入意图落库后调用 `ctx.sessions.sendToSession({ sessionId, prompt })`。也可用宿主原样返回的 `session` 引用寻址。每次只用一种方式，核对回执中的会话 ID。 |
@@ -215,11 +215,11 @@ dws --profile <profile> event consume user_im_message_receive_group --group <ope
 | 调度 | `delivery` | `start_now` 表示立即调度，`queued` 表示排队，`none` 与 `unknown` 分别表示未调度和状态未知。排队分支仍待实机验证。 |
 | 操作执行 | `waitSessions` 整体状态与原操作的单项状态 | 仅在目标一致且整体与对应操作均为 `completed` 时显示操作完成。明确失败单列。缺失、错配、超时或结果不明时显示执行待核对，保留已接收事实。 |
 
-本次实验用固定响应服务确认了请求上下文和回复落库。操作完成不保证模型正确理解任务。DingRelay 不依赖指定 `agentId`、固定模型、后台常驻或直接读取宿主数据库。
+本次实验用固定响应服务确认了请求上下文和回复落库。操作完成不保证模型正确理解任务。Vega 不依赖指定 `agentId`、固定模型、后台常驻或直接读取宿主数据库。
 
 ### 4.3 入口契约与错误处理
 
-下列名称属于 DingRelay 内部契约，不代表上游提供同名方法。可选字段以 `?` 标识。标识符为非空字符串，时间归一为 UTC 毫秒，展示转换为用户时区。所有入口都能返回相应的失败状态及稳定原因码，内部异常统一为 `INTERNAL`，写入结果无法确定时优先返回 `UNCERTAIN`。
+下列名称属于 Vega 内部契约，不代表上游提供同名方法。可选字段以 `?` 标识。标识符为非空字符串，时间归一为 UTC 毫秒，展示转换为用户时区。所有入口都能返回相应的失败状态及稳定原因码，内部异常统一为 `INTERNAL`，写入结果无法确定时优先返回 `UNCERTAIN`。
 
 | 入口 | 触发与必需参数 | 返回内容 | 主要异常 |
 | --- | --- | --- | --- |

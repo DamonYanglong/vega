@@ -1,6 +1,8 @@
-# DingRelay
+# Vega（织女）
 
-让钉钉消息带着上下文，进入对应的 Agent 会话。
+让 Agent 接到一条消息时，也能看到它的来龙去脉。
+
+Vega 的名字取自织女星。我们希望把散落在聊天、邮件和代码仓库里的线索织成一段连贯的上下文。当前版本从钉钉开始，按聊天分别投递到 ZCode 专用会话。
 
 [English](README.en.md) · [项目规划](docs/PLAN.md) · [技术设计](docs/DESIGN.md) · [验收用例](docs/ACCEPTANCE.md) · [参与贡献](CONTRIBUTING.md) · [MIT License](LICENSE)
 
@@ -18,7 +20,7 @@ npm run package
 node build/install.mjs install
 ```
 
-重启 ZCode，从左侧 **DingRelay → 体验离线演示** 开始。要只监听某些群，请在「连接本机 DWS」后关闭单聊和群内 @我，搜索并核对群 ID，勾选目标群后点「开始监听」。[安装、权限、故障恢复与卸载](INSTALL.md) · [版本记录](CHANGELOG.md)
+重启 ZCode，从左侧 **Vega → 体验离线演示** 开始。要只监听某些群，请在「连接本机 DWS」后关闭单聊和群内 @我，搜索并核对群 ID，勾选目标群后点「开始监听」。[安装、权限、故障恢复与卸载](INSTALL.md) · [版本记录](CHANGELOG.md)
 
 **验证范围**　[ZCode 4.2.1 隔离测试](docs/ZCODE-VERIFICATION.md)已验证插件视图、专用会话创建、续接和重启后追加。界面联调用模拟 DWS 和本机固定响应服务。真实钉钉账号、系统钥匙串和在线模型的完整联调待验。先用虚构数据试用，无法核实工具限制时仅在本地预览。
 
@@ -26,7 +28,7 @@ node build/install.mjs install
 
 假设两个项目群都在讨论上线时间。有人在其中一个群里 @你，问「改到周五可以吗？」随后又发了句「那就上午十点」，这次没有 @你。把这个群加入监听列表后，两条消息就能接入同一段 Agent 对话。
 
-DingRelay 通过钉钉工作空间 CLI（DWS）接收事件，按需补齐原文、引用和同一会话的前文，再由宿主扩展把消息交给对应的 Agent。
+Vega 通过钉钉工作空间 CLI（DWS）接收事件，按需补齐原文、引用和同一会话的前文，再由宿主扩展把消息交给对应的 Agent。
 
 ## 消息如何流转
 
@@ -61,7 +63,7 @@ flowchart TD
 | 普通消息 | 接收 | 忽略 |
 | 明确 @我 | 接收一次 | 接收一次 |
 
-取消勾选甲群后，甲群恢复其他群的规则。DingRelay 使用 [DWS 指定群订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/multi/dingtalk-event/references/event-im-keys.md)，按群 ID 订阅，避免读取所有群的消息。
+取消勾选甲群后，甲群恢复其他群的规则。Vega 使用 [DWS 指定群订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/multi/dingtalk-event/references/event-im-keys.md)，按群 ID 订阅，避免读取所有群的消息。
 
 ## 开发边界
 
@@ -78,4 +80,4 @@ flowchart TD
 - [钉钉 DWS 事件订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/event.md)
 - [ZCode 插件文档](https://zcode.z.ai/cn/docs/plugin)
 
-DingRelay 是独立的开源项目，与钉钉和 ZCode 官方无隶属关系。
+Vega 是独立的开源项目，与钉钉和 ZCode 官方无隶属关系。
