@@ -3,6 +3,16 @@
   "version": "0.2.0-alpha.1",
   "description": "Vega core: event envelopes, unified routing pipeline, session bindings, handoff and portable tools. Independent of any host.",
   "license": "MIT",
+  "author": "DamonYanglong",
+  "homepage": "https://github.com/DamonYanglong/vega/tree/HEAD/packages/core#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DamonYanglong/vega.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/DamonYanglong/vega/issues"
+  },
   "private": true,
   "type": "module",
   "main": "dist/src/index.js",

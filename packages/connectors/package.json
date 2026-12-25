@@ -3,6 +3,16 @@
   "version": "0.1.0-alpha.1",
   "description": "Vega connectors: pluggable event sources (DingTalk, GitLab, Multica, JSONL) built on the EventConnector contract.",
   "license": "MIT",
+  "author": "DamonYanglong",
+  "homepage": "https://github.com/DamonYanglong/vega/tree/HEAD/packages/connectors#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DamonYanglong/vega.git",
+    "directory": "packages/connectors"
+  },
+  "bugs": {
+    "url": "https://github.com/DamonYanglong/vega/issues"
+  },
   "private": true,
   "type": "module",
   "main": "dist/src/index.js",

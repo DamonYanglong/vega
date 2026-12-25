@@ -3,6 +3,15 @@
   "private": true,
   "description": "Vega workspace: the host-independent kernel, the event connectors and the host adapters.",
   "license": "MIT",
+  "author": "DamonYanglong",
+  "homepage": "https://github.com/DamonYanglong/vega#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DamonYanglong/vega.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DamonYanglong/vega/issues"
+  },
   "type": "module",
   "engines": { "node": ">=22.16.0" },
   "workspaces": [
