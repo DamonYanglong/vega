@@ -2,6 +2,9 @@
 
 > **版本**：v1.0.0
 
+> [!WARNING]
+> **2026-12-25 已移除旁听洞见/早报/`KnowledgeStore`，并收敛为按群白名单直达订阅。** 本文档是 2026-12-23 的历史设计基线：正文中出现的 `AmbientInsightEngine`、`KnowledgeStore`/`KnowledgeIndex`、`vega_search`、`vega_briefing`、`attention: 'ambient'` 与「群消息旁听、每日早报、本地知识检索」等描述均为已被移除的历史方案，现行代码里所有直达事件只有 `attention: 'direct'` 一条路径；钉钉监听收敛为单聊、`@我` 与白名单群普通消息（按单群订阅）。现行架构以仓库代码与 [HARNESS_GUIDE.md](HARNESS_GUIDE.md) 为准。
+
 ---
 
 ## 📋 文档信息
@@ -15,7 +18,7 @@
 | 涉及模块 | `packages/core`（`@vega/core`）、`packages/connectors`（新增 `@vega/connectors`）、`packages/dsh-vega`（DSH 宿主插件） |
 
 > [!IMPORTANT]
-> 本文档汇总 `/grill-me` 架构对齐的全部 7 项核心决策，作为动手编码前的唯一设计基线。审阅确认后按第八章的 5 个渐进阶段执行，每阶段均须保持全量编译与测试全绿。
+> 本文档汇总架构对齐评审的全部 7 项核心决策，作为动手编码前的唯一设计基线。审阅确认后按第八章的 5 个渐进阶段执行，每阶段均须保持全量编译与测试全绿。
 
 ---
 
@@ -23,13 +26,13 @@
 
 ### 1.1 业务与演进背景
 
-Vega 已在真实研发协作场景中验证了核心闭环：接收钉钉单聊/群 `@我`、Multica 工单流转与个人收件箱、GitLab 待办/MR 冲突/主干流水线终态，通过快速模型（`5.3-flash`）与会话召回标签卡（`TopicProfile`）精准路由到对应的活跃工作会话，或汇总到常驻 Vega 主对话，并支持群消息旁听归纳、每日早报、本地知识检索与跨会话上下文交接（`vega_handoff`）。
+Vega 已在真实研发协作场景中验证了核心闭环：接收钉钉单聊/群 `@我`、Multica 工单流转与个人收件箱、GitLab 待办/MR 冲突/主干流水线终态，通过快速模型（`5.3-flash`）与会话召回标签卡（`TopicProfile`）精准路由到对应的活跃工作会话，或汇总到常驻 Vega 主对话，并支持群消息旁听归纳、每日早报、本地知识检索与跨会话上下文交接（`vega_handoff`）。其中群消息旁听归纳、每日早报与本地知识检索已于 2026-12-25 移除（见文首说明）。
 
 但当前代码库（共约 22,152 行源码）由多轮快速迭代演进形成，距离“面向开源、事件源可插拔、多 Harness 可移植”的目标存在四项结构性偏差：
 
-1. **三套事件烟囱并存，缺少统一可插拔入口**：钉钉 DWS 被硬编码在 `@vega/core` 内部（[packages/core/src/dws](../packages/core/src/dws) 共 11 个文件及 [direct.ts](../packages/core/src/direct.ts)）；而 [multica.ts](../packages/dsh-vega/src/multica.ts) 与 [gitlab.ts](../packages/dsh-vega/src/gitlab.ts) 则绕开核心在 `dsh-vega` 内各自实现了独立的轮询器、去重账本与投递通道。
-2. **核心大脑锁死在 DSH 宿主层**：约 70% 的通用助理能力（[topic-model.ts](../packages/dsh-vega/src/topic-model.ts)、[topic-profile.ts](../packages/dsh-vega/src/topic-profile.ts)、[topic-service.ts](../packages/dsh-vega/src/topic-service.ts)、[insight-model.ts](../packages/dsh-vega/src/insight-model.ts)、[briefing.ts](../packages/dsh-vega/src/briefing.ts)、[knowledge-query.ts](../packages/dsh-vega/src/knowledge-query.ts)）直接依赖 `@deepseek-ai/*` 类型，无法复用到 ZCode、Claude Code、Codex 等其他 Harness。
-3. **规则匹配与模型召回双轨打架**：核心遗留了一期无模型时代的 30 分钟同人续问匹配（[match.ts](../packages/core/src/routes/match.ts)），`dsh-vega` 又为工单/MR 单独维护了数百行抠数字/分支名的正则匹配（[topic-service.ts](../packages/dsh-vega/src/topic-service.ts#L765-L910)），未收敛到统一的快速模型召回。
+1. **三套事件烟囱并存，缺少统一可插拔入口**：钉钉 DWS 被硬编码在 `@vega/core` 内部（`packages/core/src/dws` 共 11 个文件及 `direct.ts`）；而 `multica.ts` 与 `gitlab.ts` 则绕开核心在 `dsh-vega` 内各自实现了独立的轮询器、去重账本与投递通道。（以上均为重构前的路径，本仓库中已不存在。）
+2. **核心大脑锁死在 DSH 宿主层**：约 70% 的通用助理能力（`topic-model.ts`、`topic-profile.ts`、`topic-service.ts`、`insight-model.ts`、`briefing.ts`、`knowledge-query.ts`）直接依赖 `@deepseek-ai/*` 类型，无法复用到 ZCode、Claude Code、Codex 等其他 Harness。
+3. **规则匹配与模型召回双轨打架**：核心遗留了一期无模型时代的 30 分钟同人续问匹配（`match.ts`），`dsh-vega` 又为工单/MR 单独维护了数百行抠数字/分支名的正则匹配（`topic-service.ts`），未收敛到统一的快速模型召回。
 4. **缺少统一依赖预检、国际化与开源脱敏**：缺少启动前 CLI 存在性/登录态检测及主动安装提示；内部 Prompt 全为中文；全仓源码、单测和文档中散落 227 处真实同事姓名/工号、内网域名与内部系统名（如某个内部 MCP 工具名）。
 
 ### 1.2 核心诉求（已确认的 7 项架构决策）
@@ -75,7 +78,7 @@ Vega 已在真实研发协作场景中验证了核心闭环：接收钉钉单聊
 | 事件来源插件 ID | `InboundEvent.source` / 硬编码分支 | `VegaEvent.origin.connector` | 如 `'dingtalk'`、`'gitlab'`、`'multica'`、`'jsonl'` |
 | 原始核验/操作工具 | 无（散落在硬编码投递文案中） | `VegaEvent.origin.tool` + `toolHint` | 如 `'dws'`、`'glab'`、`'multica'` 及英文只读核验指引 |
 | 渠道原始机器坐标 | 散落在各渠道私有 meta | `VegaEvent.origin.coordinates` | JSON 对象（如 `{ projectPath, mrIid, pipelineId }` 或 `{ conversationId, messageId, senderId }`），原样透传给会话模型 |
-| 事件关注级别 | `rule === 'groupAll'` vs `o2o/at` | `VegaEvent.attention` | `'direct'`（进模型会话召回：单聊、@、白名单群的普通消息） / `'ambient'`（进旁听洞察与早报：其余普通群消息） |
+| 事件关注级别 | `rule === 'groupAll'` vs `o2o/at` | `VegaEvent.attention` | `'direct'`（进模型会话召回：单聊、@、白名单群的普通消息）。设计时的 `'ambient'` 档（旁听洞察与早报）已于 2026-12-25 移除，现行类型只有 `'direct'` |
 | 会话关联线索 | `Artifact` + `Watch` + `TrackedMr` + `TopicExpectation` | `SessionBinding` (`connector`, `kind`, `key`, `label`, `peer?`, `question?`) | 统一喂给会话标签卡与快速模型召回，不走独立硬编码匹配分支 |
 | 依赖检测结果 | `dwsFailed` / `gitlabHealth.unconfigured` | `PreflightReport` (`status`, `binary`, `installHint?`, `loginHint?`) | 驱动设置页卡片、`vega_status` 与主对话主动提醒 |
 
@@ -125,20 +128,20 @@ Vega 已在真实研发协作场景中验证了核心闭环：接收钉钉单聊
 
 **必须保留并下沉复用的核心机制**：
 
-| 机制 / 模块 | 现有位置 | 重构后归属与用途 |
+| 机制 / 模块 | 现有位置（重构前路径，本仓库中已不存在） | 重构后归属与用途 |
 |------|------|------|
-| 快速模型自动优选与低推理档位降级 | [insight-model.ts](../packages/dsh-vega/src/insight-model.ts#L21-L44) | 下沉至 `@vega/core/llm`，通过 `HarnessPorts.llm` 自动优选同供应商 `5.3-flash` / `flash` + `low` 推理档位，失败自动回退主模型 |
-| 会话召回标签卡与增量刷新调度器 | [topic-profile.ts](../packages/dsh-vega/src/topic-profile.ts#L85-L152) | 下沉至 `@vega/core/routing`，保留 `v2` 标签卡结构、紧急预留额度与一次性办结会话 `closed` 判定 |
-| 动态语料库 IDF 预筛与证据逐字落地核验 | [topic-model.ts](../packages/dsh-vega/src/topic-model.ts#L46-L88) | 下沉至 `@vega/core/routing`，保留 `>30` 候选会话时的动态 IDF 预筛及防幻觉/防注入证据核验 |
-| 本人回合严格身份校验（`currentOwner` / `ownerTurn`） | [knowledge-tools.ts](../packages/dsh-vega/src/knowledge-tools.ts#L28-L78) | 抽象为 `HarnessPorts.sessions.verifyOwnerTurn(sessionId)`，在 DSH 侧保留完整的 `turn/start` + `rpcId` + `ame` 跳过校验 |
+| 快速模型自动优选与低推理档位降级 | `insight-model.ts` | 下沉至 `@vega/core/llm`，通过 `HarnessPorts.llm` 自动优选同供应商 `5.3-flash` / `flash` + `low` 推理档位，失败自动回退主模型 |
+| 会话召回标签卡与增量刷新调度器 | `topic-profile.ts` | 下沉至 `@vega/core/routing`，保留 `v2` 标签卡结构、紧急预留额度与一次性办结会话 `closed` 判定 |
+| 动态语料库 IDF 预筛与证据逐字落地核验 | `topic-model.ts` | 下沉至 `@vega/core/routing`，保留 `>30` 候选会话时的动态 IDF 预筛及防幻觉/防注入证据核验 |
+| 本人回合严格身份校验（`currentOwner` / `ownerTurn`） | `knowledge-tools.ts` | 抽象为 `HarnessPorts.sessions.verifyOwnerTurn(sessionId)`，在 DSH 侧保留完整的 `turn/start` + `rpcId` + `ame` 跳过校验 |
 
 **参考实现**：
 
-| 参考代码 | 位置 | 学习要点 |
+| 参考代码 | 位置（重构前路径，现行对应物见 `packages/connectors/src/`） | 学习要点 |
 |---------|------|----------|
-| `GitLabSource` 与 `createGitLabClient` | [gitlab.ts](../packages/dsh-vega/src/gitlab.ts)、[gitlab-client.ts](../packages/dsh-vega/src/gitlab-client.ts) | 水位线初始化跳过历史存量、合入主干流水线绿灯/红灯闭环跟踪、双向控制符清洗 |
-| `MulticaSource` 与回执观测 | [multica.ts](../packages/dsh-vega/src/multica.ts)、[multica-receipt.ts](../packages/dsh-vega/src/multica-receipt.ts) | WebSocket + 轮询双通道容错、前台 CLI 命令出站回执提取 |
-| `createHandoffTool` 与回合尾卡 | [handoff.ts](../packages/dsh-vega/src/handoff.ts)、[handoff.js](../packages/dsh-vega/client/handoff.js) | 可见工作区会话创建、模型继承、未结等待批量过户、零轮询 `turnTail` 跳转卡片 |
+| `GitLabSource` 与 `createGitLabClient` | `gitlab.ts`、`gitlab-client.ts` | 水位线初始化跳过历史存量、合入主干流水线绿灯/红灯闭环跟踪、双向控制符清洗 |
+| `MulticaSource` 与回执观测 | `multica.ts`、`multica-receipt.ts` | WebSocket + 轮询双通道容错、前台 CLI 命令出站回执提取 |
+| `createHandoffTool` 与回合尾卡 | `handoff.ts`、[handoff.js](../packages/dsh-vega/client/handoff.js) | 可见工作区会话创建、模型继承、未结等待批量过户、零轮询 `turnTail` 跳转卡片 |
 
 **严禁使用的写法**：
 
@@ -150,7 +153,7 @@ Vega 已在真实研发协作场景中验证了核心闭环：接收钉钉单聊
 
 - **启动预检耗时**：所有已启用连接器并发执行 `preflight()`，单个连接器 CLI 探测超时上限 `5,000 ms`，且不得阻塞宿主 UI 首屏渲染。
 - **单批事件模型召回耗时**：经快速模型（`5.3-flash`，`low` 推理档位）单次请求超时上限 `25,000 ms`，常规响应 `< 3,000 ms`；单批合并上限 `8` 条事件，候选活跃会话不超过 `30` 个时全量送入标签卡，超过 `30` 个时按动态语料库 IDF 预筛前 `10` 个。
-- **内存与知识索引预算**：实时原文内存窗口保留近 `2` 小时、最多 `100` 条；单次工具检索返回序列化体积严格 `<= 10,000` 字符。
+- **内存与知识索引预算**：实时原文内存窗口保留近 `2` 小时、最多 `100` 条；单次工具检索返回序列化体积严格 `<= 10,000` 字符。（整条为历史方案：内存知识索引与两小时窗口已随 2026-12-25 的移除一并废弃，现行上下文按需从连接器只读补读。）
 
 ### 3.4 安全约束
 
@@ -174,7 +177,7 @@ Vega 已在真实研发协作场景中验证了核心闭环：接收钉钉单聊
 | **Multica 连接器**：`@vega/connectors/multica` | ✏️ 修改 | 从 `dsh-vega/src/multica*.ts` 迁移为标准 `EventConnector`，增加 `multica` CLI/配置预检，工单与收件箱事件统一汇入 `VegaRuntime.ingest` |
 | **JSONL 本地流连接器**：`@vega/connectors/jsonl` | ✏️ 修改 | 从 `@vega/core/src/sources/jsonl.ts` 迁移至 `@vega/connectors/jsonl`，升级支持完整 `VegaEvent` 信封供外部脚本零代码接入 |
 | **出站工具回执观测入口**：`VegaRuntime.observeToolExecution(ToolExecutionEvent)` | ✏️ 修改 | 原仅核心硬编码解析 `dws`、宿主外挂解析 `multica`/`glab`；现改为遍历所有已启用连接器的 `observeOutbound()` 钩子统一写入 `SessionBinding` |
-| **全局与主会话工具集**：`vega_status` / `vega_waiting` / `vega_handoff` / `vega_topics` / `vega_forward` / `vega_task` / `vega_tasks` / `vega_briefing` / `vega_search` 等 | ✏️ 修改 | 工具核心定义与英文 Schema 下沉至 `@vega/core/tools`（宿主无关便携格式），`dsh-vega` 仅用 `defineTool` 做薄包装注册 |
+| **全局与主会话工具集**：`vega_status` / `vega_waiting` / `vega_handoff` / `vega_topics` / `vega_forward` / `vega_task` / `vega_tasks` / `vega_briefing` / `vega_search` 等 | ✏️ 修改 | 工具核心定义与英文 Schema 下沉至 `@vega/core/tools`（宿主无关便携格式），`dsh-vega` 仅用 `defineTool` 做薄包装注册。现行便携工具为 `vega_status`、`vega_topics`、`vega_waiting`、`vega_forward`、`vega_handoff` 五个；`vega_briefing`、`vega_search` 随洞见/检索移除（2026-12-25），`vega_task`/`vega_tasks` 在 Vega 对话内注册，任务会话另有 `vega_progress` |
 | **DSH 前端面板与回合尾卡**：`vega-chat` / `vega-activity` / `vega-briefings` / `vega-handoffs` / `vega-workspace-visibility` | ✏️ 修改 | 保留现有侧边栏入口、早报尾卡、会话交接跳转尾卡与跑腿任务隐藏策略；在设置页新增连接器依赖健康卡片与「重新检测」「开启/关闭」交互；卡片与开关由目录登记的连接器自动生成，不为单个连接器写界面 |
 
 **修改入口核心变更对照**：
@@ -227,6 +230,8 @@ flowchart TB
   PORTS <--> UI
 ```
 
+> 上图中的 `AmbientInsightEngine`、`KnowledgeIndex` 节点与 `attention = ambient` 分支已于 2026-12-25 移除：现行管线只有 `attention = direct` 一条路径，工具集为 status · topics · waiting · forward · handoff 五个便携工具。
+
 #### 4.2.2 关键技术选型与取舍结论
 
 | 决策点 | 选定方案 | 放弃方案 | 取舍依据 |
@@ -241,8 +246,8 @@ flowchart TB
    `Plugin Startup / Toggle On` → `PreflightDoctor.checkAll(enabledConnectors)`（5s 超时并发执行 `connector.preflight()`）→ 就绪连接器调用 `connector.start(sink)`；未就绪连接器标记 `suspended` 并记录 `PreflightReport` → 比对 `meta["preflight-notified:v1"]`，若存在新增缺失依赖或登录失效，向 Vega 主对话投递一条包含缺失 CLI、安装命令与登录命令的提醒通知（并更新指纹防重启重复打扰）→ 用户安装完成后在设置页点击「重新检测」→ 单个连接器即时热启动并清除故障指纹。
 2. **`direct` 外部事件统一模型召回与工具坐标透传流**：
    `Connector` 采集到外部事件 → 封装为标准 `VegaEvent`（含 `attention: 'direct'`、`debounceKey`、`debounceMs`、`origin: { connector, tool, coordinates, toolHint }`）→ `UnifiedEventPipeline` 写入 HMAC 账本去重并按 `debounceKey` 合并连续事件（如单聊连续短句合并，工单/CI 终态 `0~2s` 快速放行）→ 按需调用 `connector.loadThreadContext?.()` 补读同线程上下文 → 写入 `KnowledgeIndex` → 读取活跃工作会话的 `TopicProfile` 标签卡（按需为刚活跃的无卡会话紧急补卡）及 `SessionBinding` 清单 → 统一调用快速模型输出逐条归属判定（`update` + 原文 `evidence` 核验 / `none` / `uncertain`）→ 命中工作会话则以英文 `[VEGA INBOUND]` 框架携带完整 `origin` JSON 与原文投递至目标工作会话；未命中或需裁决则投递至 Vega 主对话。
-3. **`ambient` 旁听流洞察归纳与早报流**：
-   `Connector`（如钉钉普通群，未来也可为 Slack/飞书频道）发出 `attention: 'ambient'` 的 `VegaEvent` → 写入 `KnowledgeIndex` → 进入 `AmbientInsightEngine` 按窗口攒批 → 快速模型归纳话题卡片（含 `priority`、`resolved`、`reason`、`todo`、`deadline`）→ 重要提醒达阈值即时推送主对话尾卡，每日北京时间 08:00 生成早报快照。
+3. **`ambient` 旁听流洞察归纳与早报流**（历史方案，已随 2026-12-25 的移除删除，现行代码无此数据流）：
+   `Connector`（如钉钉普通群，未来也可为 Slack/飞书频道）发出 `attention: 'ambient'` 的 `VegaEvent` → 写入 `KnowledgeIndex` → 进入 `AmbientInsightEngine` 按窗口攒批 → 快速模型归纳话题卡片（含 `priority`、`resolved`、`reason`、`todo`、`deadline`）→ 重要提醒达阈值即时推送主对话尾卡，每日北京时间 08:00 生成早报快照。现行钉钉普通群消息只有白名单群以 `attention: 'direct'` 直达统一管线，未列入白名单的群不订阅。
 4. **会话内调用原工具与出站自动续挂闭环**：
    目标会话助手读取事件中的 `origin.tool`（如 `glab` / `multica` / `dws`）与 `origin.coordinates` → 只读核实上下文，或经用户明确授权后执行外部操作 → 宿主捕获 `tool/result` 转发给 `VegaRuntime.observeToolExecution()` → 对应连接器的 `observeOutbound()` 提取出新的消息 ID / 工单号 / MR 引用 → 写入统一 `SessionBinding` 表归属该会话 → 下次外部回信到达时模型即可看到该会话的最新绑定线索。
 
@@ -267,7 +272,7 @@ flowchart TB
 |------|------|------|------|
 | `id` | `string` | 是 | 来源侧稳定事件/消息唯一标识（与 `partition` 共同构成 HMAC 去重键） |
 | `partition` | `string` | 是 | 账号/工作区隔离分区键（防止多账号串流） |
-| `attention` | `'direct' \| 'ambient'` | 是 | `'direct'` 走统一模型会话召回；`'ambient'` 走旁听攒批洞察与早报 |
+| `attention` | `'direct' \| 'ambient'` | 是 | 设计时的两档取值；2026-12-25 起 `'ambient'` 已移除，现行类型只有 `'direct'`，全部事件走统一模型会话召回 |
 | `timestamp` | `number` | 是 | 事件发生时间戳（Unix epoch ms，展示层统一格式化为 UTC+8 或用户时区） |
 | `actor` | `{ id?: string; name?: string; isSelf?: boolean; isBot?: boolean }` | 否 | 触发人信息；`isSelf === true` 的事件在入口自动过滤不唤醒 |
 | `thread` | `{ id: string; title?: string; kind?: 'dm' \| 'group' \| 'issue' \| 'mr' \| 'stream'; replyToId?: string; quote?: { author?: string; at?: number; text: string } }` | 否 | 所属线程与显式引用内容（供同线程合并、活跃线程亲和与跨话题引用消歧） |
@@ -294,7 +299,7 @@ flowchart TB
 | `CONNECTOR_UNAUTHENTICATED` | CLI 已安装但未登录或凭证已过期 | 该连接器置为 `suspended`，停止无效轮询，触发一次主对话提醒 | 执行提示的登录命令（如 `dws login` / `glab auth login`）后点击「重新检测」 |
 | `CONNECTOR_MISCONFIGURED` | 自定义配置项不合法（如 JSONL 路径无效） | 拒绝启动该连接器并在 `vega_status` 与设置页标明原因 | 修正配置项后重新检测 |
 | `OWNER_TURN_REQUIRED` | 非本人发起回合（如外部 `webhook` 唤醒或 `subagent`）调用受控写工具 | 立即拒绝操作，不修改任何会话或绑定状态 | 仅在用户本人直接输入的当前回合执行转交、交接或挂单 |
-| `MODEL_UNAVAILABLE` / `MODEL_TIMEOUT` | 宿主模型服务暂不可用或单次分类超时 | 快速模型失败先自动回退主模型一次；仍失败则单聊保守回落主会话、群洞察进入有限加密重试队列 | 检查宿主模型连接或切换 `fastModel` 配置 |
+| `MODEL_UNAVAILABLE` / `MODEL_TIMEOUT` | 宿主模型服务暂不可用或单次分类超时 | 快速模型失败先自动回退主模型一次；仍失败则单聊保守回落主会话、群洞察进入有限加密重试队列（群洞察重试队列属历史方案，2026-12-25 起「无法判断」的事件统一保守投递到 Vega 主对话） | 检查宿主模型连接或切换 `fastModel` 配置 |
 
 ### 4.4 数据模型
 
@@ -334,10 +339,10 @@ vega/
 │   │       ├── preflight/            # PreflightDoctor & deduped main-session alert composer
 │   │       ├── pipeline/             # UnifiedEventPipeline, HMAC ledger, debounce, delivery composer
 │   │       ├── routing/              # TopicIndex, TopicProfileStore, ModelTopicRouter (100% LLM recall)
-│   │       ├── insights/             # AmbientBatchQueue, InsightAnalyzer, BriefingPublisher
-│   │       ├── knowledge/            # KnowledgeStore & multi-keyword deterministic search engine
+│   │       ├── insights/             # （历史方案，未落地/已移除）AmbientBatchQueue, InsightAnalyzer, BriefingPublisher
+│   │       ├── knowledge/            # （历史方案，未落地/已移除）KnowledgeStore & multi-keyword deterministic search engine
 │   │       ├── handoff/              # Portable visible session handoff & binding transfer service
-│   │       ├── prompts/              # All English internal prompts & inbound/handoff templates
+│   │       ├── prompts/              # （未单设目录：现行英文提示词内联在各模块）
 │   │       ├── tools/                # Portable tool schemas & handlers (status, waiting, topics, forward, handoff, search, briefing)
 │   │       └── runtime.ts            # VegaRuntime facade orchestrating connectors + core services
 │   ├── connectors/                   # @vega/connectors (Official pluggable event connectors)
@@ -400,7 +405,7 @@ vega/
 ### 6.1 测试策略
 
 - **分层契约测试**：
-  - `@vega/core`：使用内存 `FakeHarnessPorts` 与 `StubConnector` 独立测试统一事件流水线、预检医生、100% 模型召回、群洞察早报、知识检索、会话交接与英文 Prompt 契约（零 DSH 依赖）。
+  - `@vega/core`：使用内存 `FakeHarnessPorts` 与 `StubConnector` 独立测试统一事件流水线、预检医生、100% 模型召回、群洞察早报、知识检索、会话交接与英文 Prompt 契约（零 DSH 依赖；其中「群洞察早报」「知识检索」为历史方案，2026-12-25 起不在测试范围）。
   - `@vega/connectors`：使用假 CLI 输出脚本（`fake-dws`、`fake-glab`、模拟 Multica WS/HTTP 与临时 JSONL 文件）测试各连接器的 `preflight()`、事件标准化、`origin` 坐标完整性、上下文补读与出站命令嗅探。
   - `dsh-vega`：测试 `DshHarnessAdapter` 桥接、旧版 `vega.json` 兼容迁移、设置页连接器预检卡片与「重新检测」RPC、回合尾卡渲染。
 - **架构与开源合规自动化门禁（新增 `repo-hygiene.test.ts`）**：
@@ -494,4 +499,4 @@ vega/
 
 | 版本 | 日期 | 变更说明 | 基于版本 |
 |------|------|---------|----------|
-| v1.0.0 | 2026-12-23 | 完成 `/grill-me` 7 项架构决策对齐，输出三包可插拔多宿主开源重构完整技术设计 | `feat/dsh-phase2` (`82daef2`) |
+| v1.0.0 | 2026-12-23 | 完成架构对齐评审的 7 项决策对齐，输出三包可插拔多宿主开源重构完整技术设计 | `feat/dsh-phase2` (`82daef2`) |

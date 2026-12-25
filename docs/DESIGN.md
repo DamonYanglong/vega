@@ -1,8 +1,9 @@
 # Vega 二期设计索引
 
-完整方案（分期、架构、多来源 ↔ 会话关联模型、安全策略、验收）见工作区文档
-`dot-research/plan-dot-in-dsh.md`（DSH 默认工作区下）。
-三份只读调研在同目录：`codex-dot.md`、`dsh-capabilities.md`、`vega-phase1-review.md`。
+完整方案（分期、架构、多来源 ↔ 会话关联模型、安全策略、验收）与配套调研
+（Dot 交互对齐、DSH 插件能力地图、一期复盘等）原是本机 DSH 工作区
+`dot-research/` 下的本地文档，不属于本仓库，未随开源发布；本文件保留当时的
+索引与结论摘要。
 
 > **2026-12-24**：本文件是 12-19 的设计索引。其中「分层」「契约」「限时全群观察」与 `dot.relay` 描述的是切流前的实现，已不再生效：内核契约按层放在 `packages/core/src/contracts/`，连接器的源层契约在 `packages/connectors/src/shared/sourceContracts.ts`，宿主自己的契约是 `packages/dsh-vega/src/contract.ts`（不再有逐字镜像与 `contract-sync` 测试）。现行架构以 [ARCHITECTURE_BLUEPRINT.md](ARCHITECTURE_BLUEPRINT.md) 为准，宿主接入以 [HARNESS_GUIDE.md](HARNESS_GUIDE.md) 为准，收口记录见 [HANDOFF.md](HANDOFF.md)。
 

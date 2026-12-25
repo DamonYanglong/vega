@@ -24,9 +24,9 @@ Vega 是一个可插拔、可换宿主的个人研发助理内核，分为三个
 2. 点 **Vega**。选择「暂不连接，先用 Vega」即可进入对话。试用时点 **活动 → 体验示例 → 核对上线清单 → 模拟回复：按 10% 整理**，查看任务的时间线和成果。示例只操作虚构数据。
 3. 要跟进钉钉，先在本机安装 DWS 并执行 `dws login`。在引导页或 **活动 → 钉钉连接** 确认账号和范围。首次安装不自动监听。确认后按本机保存的选择跨日运行，中断恢复时按原范围补收最多 48 小时。可随时暂停或断开。
 
-[按话题跟进单聊](packages/dsh-vega/docs/使用指南.md#单聊按话题跟进) 可由本人单独开启。Vega 从近期可见工作会话筛选有关片段，让模型判断单聊里各句分别对应的任务。只有证据唯一的更新才唤醒业务会话。本人可以在主对话按需求或工单查询依据。
+[按话题跟进单聊](packages/dsh-vega/docs/使用指南.md#单聊按话题跟进) 默认开启：开启本人单聊监听且 Vega 主对话就绪后即生效，无需额外配置。Vega 从近期可见工作会话筛选有关片段，让模型判断单聊里各句分别对应的任务。只有证据唯一的更新才唤醒业务会话。本人可以在主对话按需求或工单查询依据。
 
-没有关联任务的单聊和群内 @我 默认会唤醒 Vega。单聊按同一聊天和发言人等待 20 秒，@我 等待 4 秒，连续消息最多合并 8 条或等待 90 秒。短回复缺少引用时，Vega 可只读查看同一单聊近两小时的最近 20 条消息，筛选最多 8 条相关上下文交给当前模型。已有任务仍优先续接原会话，多个候选由你决定。
+没有关联任务的单聊和群内 @我 默认会唤醒 Vega。单聊按同一聊天和发言人等待 20 秒，@我 等待 4 秒，白名单群普通消息等待 3 秒，连续消息最多合并 8 条、窗口最长 60 秒。短回复缺少引用时，Vega 可只读查看同一单聊里该消息之前的最近 20 条消息作为路由上下文。已有任务仍优先续接原会话；没有工作会话匹配或路由器无法判断时，消息进入 Vega 对话，由它向你确认。
 
 **指定群普通消息（白名单）** 可按群勾选（最多 20 个群），按单群订阅而不依赖全群监听权限：所选群里的每条普通消息都会直接进入 Vega 并由模型路由到对应工作会话或 Vega 主对话；未勾选的群不会订阅普通消息，但群里 `@我` 的消息始终接收。使用对话、委派任务和事件唤醒可能消耗模型额度。
 
@@ -41,7 +41,7 @@ Vega 以个人助理模式工作：外部渠道（钉钉单聊与群聊、Multic
 
 ## 在哪里看结果
 
-- [Multica 个人通知与派工验收](packages/dsh-vega/docs/使用指南.md#multica-派工与验收) 需单独开启。Vega 从接入时起按工单合并新通知，即使 Multica 客户端自动标记已读也会处理。已找到对应派工会话的进展、交付评论与有效期内同工单后续评论均直接回到原任务会话，不再重复投入 Vega 主对话；仅无关联工单的个人通知在 Vega 主对话汇总。
+- [Multica 个人通知与派工验收](packages/dsh-vega/docs/使用指南.md#multica-派工与验收) 需先在设置页把 Multica 卡片点开（渠道默认关闭）。渠道开启后，个人收件箱通知默认接收；显式配置 `multicaInboxEnabled: false` 只单独关闭收件箱，派工跟踪仍然保留。Vega 从接入时起按工单合并新通知，即使 Multica 客户端自动标记已读也会处理。已找到对应派工会话的进展、交付评论与有效期内同工单后续评论均直接回到原任务会话，不再重复投入 Vega 主对话；仅无关联工单的个人通知在 Vega 主对话汇总。
 - [自定义来源](docs/SOURCES.md) 介绍通过 JSONL 或 `EventConnector` 接入构建结果等事件，用 `vega_waiting` 让结果回到当前会话。自定义来源需单独配置。
 - [插件说明](packages/dsh-vega/docs/DETAIL.md) 列出回信匹配、侧栏归属、数据留存和旧配置兼容行为。
 
@@ -49,18 +49,23 @@ Vega 以个人助理模式工作：外部渠道（钉钉单聊与群聊、Multic
 
 - [连接器扩展指南](docs/CONNECTOR_GUIDE.md)：`EventConnector` 契约、事件信封与 `origin` 坐标、生命周期、出站绑定、测试清单。
 - [宿主适配指南](docs/HARNESS_GUIDE.md)：`HarnessPorts`、本人回合证明、存储表、便携工具注册、组装根与存量迁移。
-- [架构设计](docs/ARCHITECTURE_BLUEPRINT.md)：本次重构的完整技术设计。
+- [架构设计](docs/ARCHITECTURE_BLUEPRINT.md)：本次重构的技术设计基线（中文；属历史文档，阅读前先看文首说明）。
 - [设计索引](docs/DESIGN.md)与[活动验收说明](docs/ACTIVITY.md)：背景与验收口径。
 
 仓库布局：
 
 ```text
-packages/core         内核：零依赖，英文提示词
-packages/connectors   内置连接器：dingtalk · gitlab · multica · jsonl
-packages/dsh-vega     DSH 宿主适配层、界面与打包脚本
-docs                  安全说明、连接器与宿主指南、设计文档
-一期/                 历史插件的源码与测试归档
+packages/core            内核：零依赖，英文提示词
+packages/connectors      内置连接器：dingtalk · gitlab · multica · jsonl
+packages/dsh-vega        DSH 宿主适配层、界面与打包脚本
+docs                     安全说明、连接器与宿主指南、设计文档
+.github/workflows        CI：构建、测试、示例与打包检查
+CONTRIBUTING.md          参与贡献说明
+THIRD_PARTY_LICENSES.md  依赖的许可证记录
+packages/*/LICENSE       各包的 MIT 许可证
 ```
+
+一期原型（早期单体插件）已不在主线上，归档在分支 `chore/archive-phase-one`。
 
 `packages/core/test/repo-hygiene.test.ts` 是开源合规门禁：分层依赖、内核零渠道词汇、英文注释与提示词、私有主机与凭据、硬编码 MCP 工具名与关键词表，以及维护者的私有词根扫描。词根来自不入库的 `hygiene.roots.json`（模板见 `hygiene.roots.example.json`）或环境变量 `VEGA_HYGIENE_ROOTS`；未配置时该部分报告为跳过而不是通过。
 
@@ -76,3 +81,11 @@ npm run demo -w dsh-vega
 ```
 
 演练使用构建后的插件和虚构数据，无需真实钉钉账号。`npm run build -w dsh-vega` 会把 `@vega/core` 与 `@vega/connectors` 一并打进 `dist/`，宿主无需另外安装这两个包（`test/bundle.test.ts` 守护）。真实宿主上的隔离演练步骤见宿主适配指南末尾的清单。
+
+## 参与贡献
+
+构建、测试与 PR 约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 开源协议
+
+Vega 以 [MIT 协议](LICENSE) 发布，Copyright (c) 2026 DamonYanglong。依赖的许可证记录见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。

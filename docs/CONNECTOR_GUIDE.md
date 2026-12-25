@@ -229,7 +229,7 @@ a tracked merge request) and update it through `ctx.bindings.update`.
 Before routing, the pipeline may ask for earlier messages of the same thread
 (`loadThreadContext`). Return them oldest first as `{ id, at, author, text,
 isSelf }`, limited to what the router needs (the built-in chat connector
-returns the last two hours, at most twenty messages). The router uses the
+returns the twenty messages that precede the newest event of the thread). The router uses the
 context to tell a reply from a new topic and a courtesy acknowledgement from
 progress. Do not load context for a thread the connector cannot read.
 

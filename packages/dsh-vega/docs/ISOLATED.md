@@ -14,7 +14,7 @@ node packages/dsh-vega/scripts/isolated-drill.mjs        # 退出码 0 即闭环
 1. 插件启动：预检、连接器监听、Vega 对话。
 2. 以浏览器的方式登录（带令牌的启动 URL 签发 cookie），经宿主 API 建工作会话并以**本人**身份提问。**只有本人回合里的发送才会建立绑定**，所以必须由本人发问；被外部消息唤醒的回合不绑定。
 3. 模型替身调用 `bash` 经 CLI 替身发送；宿主上报 `tools/result`，连接器回读回执并把会话绑定到线程。
-4. 放出回帖：**@我** 并引用那条消息。**普通群消息是 ambient**，只进洞见引擎、不路由，所以回帖必须是单聊或 @我。
+4. 放出回帖：**@我** 并引用那条消息。普通群消息已不是旁听事件：白名单群（演练配置 `listen.groups` 里的 `cid-1`、`cid-2`）里的每条普通消息都作为直接事件进入 Vega 并参与路由，未列入白名单的群不订阅普通消息；演练的回帖走的是 @我 这条路。
 5. 连接器产出事件 → `UnifiedEventPipeline` → `ModelTopicRouter` → `[VEGA INBOUND]` 带 origin 坐标投递到该工作会话并唤醒它。
 6. 本人在 Vega 对话里要一个任务：模型替身调用 `vega_task`，任务会话在它被委派的那一轮里发信。这一轮不是本人的回合，但跑的是本人的指令：Vega 在指令首行加了标记，这一轮里的发送照样登记，第二条回帖回到任务会话。
 
@@ -51,7 +51,7 @@ node packages/dsh-vega/scripts/isolated-drill.mjs        # 退出码 0 即闭环
 
 `test/isolated-drill.test.ts` 守住脚本依赖的部分：CLI 替身的闸门（`emitWhen`：首条事件等文件出现才发出，无闸门时不拖延），以及脚本只用临时目录下的新 home、不引用用户目录。演练本身需要打包版宿主，不在单测里运行。
 
-以下 12-19 的各节是切流前旧路径（引用精确匹配、`artifacts` 凭据）的验证记录，留作历史；现行契约见 `docs/HARNESS_GUIDE.md`。
+以下 12-19 的各节是切流前旧路径（引用精确匹配、`artifacts` 凭据）的验证记录，留作历史；现行契约见 `../../docs/HARNESS_GUIDE.md`。
 
 ## 已验证（本机，2026-12-19）
 
@@ -104,8 +104,8 @@ npm run build && npm test -w @vega/core && npm test -w dsh-vega
 
 ```sh
 export DSH_HOME=/tmp/dsh-vega-isolated
-dsh plugin --profile web add /Users/demo-owner/IdeaProjects/vega/packages/dsh-vega   # link: 安装，bundles 列表出现 dsh-vega
-dsh --profile web --patch ./vega-isolated.patch.yml --host 127.0.0.1 --port 63999 --no-open
+dsh plugin --profile web add <仓库检出路径>/packages/dsh-vega   # link: 安装，bundles 列表出现 dsh-vega
+dsh --profile web --patch packages/dsh-vega/test/fixtures/isolated-overlay.patch.yml --host 127.0.0.1 --port 63999 --no-open
 ```
 
 覆盖层把 `dwsCommand` 指向测试夹具里的假 dws，并以 `FAKE_DWS_SCENARIO` 驱动；全部数据虚构，不触碰真实钉钉。
@@ -131,14 +131,15 @@ node $ISO/fake-model/server.mjs &                       # 假模型，监听 127
 export DSH_HOME=$ISO FAKE_API_KEY=fake-key FAKE_DWS=$ISO/fake-dws/dws \
        FAKE_DWS_SCENARIO=$ISO/fake-dws/scenario.json FAKE_DWS_LOG=$ISO/fake-dws/calls.log \
        PATH="$ISO/fake-dws:$PATH" ELECTRON_RUN_AS_NODE=1
-# 覆盖层（vega-isolated.patch.yml）在 dsh-vega 配置之外再插入：
+# 覆盖层是仓库内的 packages/dsh-vega/test/fixtures/isolated-overlay.patch.yml，
+# 它在 dsh-vega 配置之外再插入：
 #   - insert: id llm-pi-ai-fake-local, name '@deepseek-ai/dsh-llm-pi-ai/provider',
 #     config: { provider: fake-local, apiKeyEnv: FAKE_API_KEY, api: openai-completions, baseURL: http://127.0.0.1:63998/v1, models: [{ id: fake-model, contextWindow: 128000 }] }
 #   - id: agent-default-model, config: { provider: fake-local, model: fake-model }
 # 会话的模型选择在创建时固定：用同一覆盖层建会话
-dsh --profile headless --patch $ISO/vega-isolated.patch.yml --json "say OK"   # 记下 sessionId
+dsh --profile headless --patch packages/dsh-vega/test/fixtures/isolated-overlay.patch.yml --json "say OK"   # 记下 sessionId
 # 把 vega.json 的 artifacts['dingtalk:msg-out-1'].sessionId 改成该会话，清空 deliveries / checkpoints，再起 web
-dsh --profile web --patch $ISO/vega-isolated.patch.yml --host 127.0.0.1 --port 63999 --no-open
+dsh --profile web --patch packages/dsh-vega/test/fixtures/isolated-overlay.patch.yml --host 127.0.0.1 --port 63999 --no-open
 ```
 
 假 dws 场景里 `msg-out-2` 的 `createTime` 要落在观测时刻之前几秒（核心校验出站时间在观测时刻 −10 分钟～ +5 秒内），事件 A 在监听就绪后约 20 秒、事件 B 再过约 70 秒。

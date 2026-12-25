@@ -98,8 +98,7 @@ Recommendations:
 
 - Connect only channels whose members you know. Do not connect public groups or
   anonymous sources to a session that has unattended tool access.
-- Keep tool approval on for sessions that receive external events, in
-  particular on the legacy path.
+- Keep tool approval on for sessions that receive external events.
 - Treat a delivered event as a report, and verify important claims through the
   origin coordinates (the connector writes an English read-only hint into every
   event).
@@ -137,5 +136,5 @@ gate reports the identifier scan as skipped, not as passed.
 
 Report suspected vulnerabilities privately to the maintainers (use the
 repository's private security advisory or the contact in the maintainer
-profile), not in a public issue. Include the host, the connector, the path
-(unified or legacy) and a minimal event that reproduces the behavior.
+profile), not in a public issue. Include the host, the connector and a
+minimal event that reproduces the behavior.

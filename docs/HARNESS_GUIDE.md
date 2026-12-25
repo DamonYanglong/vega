@@ -232,12 +232,13 @@ await migrateLegacyStore({ artifacts, watches, meta, bindings }, Date.now(), { f
 
 Only rows that are still open and not expired move, as `SessionBinding` rows.
 The legacy rows stay untouched, so an older version still reads them. A marker
-(`unified-bindings-migrated:v1`) makes the import idempotent, and a damaged
+(`unified-bindings-migrated:v2`) makes the import idempotent, and a damaged
 row is skipped and counted, never thrown: a migration must not keep the plugin
-from starting. The DSH host runs the migration at every start: the first start imports
-what is open (and writes the marker on a fresh store), later starts return
-immediately once the marker exists, and the switch passes `force` to pick up
-what the legacy path registered in the meantime.
+from starting. The DSH host runs the migration at every start without `force`:
+the first start imports what is open (and writes the marker on a fresh store),
+and later starts return immediately once the marker exists. A host that wants
+to pick up rows an earlier build registered after a previous import passes
+`force: true` explicitly.
 
 **Rolling back.** A host that goes back to a version without the kernel tables
 opens the migrated store without complaint (verified on the DSH host), but it
@@ -245,8 +246,8 @@ rewrites the store with its own tables only: `bindings`, `event_ledger`,
 `thread_routes` and `topic_profiles` disappear, while the marker in `meta`
 stays. The legacy tables are never touched, so the earlier version keeps
 working. After a later upgrade the marker suppresses the import, and the
-bindings imported before the rollback are not rebuilt until the switch start
-passes `force: true`.
+bindings imported before the rollback are not rebuilt unless a start
+explicitly passes `force: true`.
 
 ## 9. Preflight panel
 

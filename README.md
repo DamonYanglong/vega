@@ -37,8 +37,8 @@ package you do not need to build anything.
 1. In DSH choose **Plugins → Add plugin** and give the absolute path of the
    local `dsh-vega-0.8.0.tgz`. Uninstall an older third-party version first.
 2. Click **Vega**. **Not now, just use Vega** opens the conversation. To try
-   it, click **Activity → Try the sample → Check the release list → Simulated
-   reply: sort by 10%** and watch the task's timeline and result. The sample
+   it, click **Activity → Try the sample → Check the release list → Simulate
+   reply: use 10%** and watch the task's timeline and result. The sample
    only touches fictional data.
 3. To follow DingTalk, install DWS on the machine and run `dws login`. Confirm
    the account and the scope on the welcome page or under **Activity →
@@ -48,18 +48,20 @@ package you do not need to build anything.
    Pause or disconnect at any time.
 
 [Topic-follow for one-to-one chats](packages/dsh-vega/docs/使用指南.md#单聊按话题跟进)
-is opt-in. Vega picks the relevant fragments of recent working sessions and
-lets a model decide which task each sentence belongs to. Only an update with
-unique evidence wakes a working session. You can ask the main conversation for
-the evidence by ticket or issue.
+is on by default once the owner's direct chats are listened to and the Vega
+conversation exists. Vega picks the relevant fragments of recent working
+sessions and lets a model decide which task each sentence belongs to. Only an
+update with unique evidence wakes a working session. You can ask the main
+conversation for the evidence by ticket or issue.
 
 A one-to-one message that belongs to no task, and an @-mention in a group, wake
 Vega by default. One-to-one chats wait 20 seconds per chat and sender, @-mentions
-wait 4 seconds, and consecutive messages are merged up to 8 messages or 90
-seconds. When a short reply carries no quote, Vega may read the last 20
-messages of the same chat from the past two hours (read-only) and hand up to 8
-relevant items to the current model. A task that already owns the conversation
-still continues in its session; when several candidates fit, you decide.
+wait 4 seconds, whitelisted group messages 3 seconds, and consecutive messages
+are merged up to 8 messages within 60 seconds. When a short reply carries no
+quote, Vega may read the last 20 messages of the same chat before it (read-only)
+as context for the router. A task that already owns the conversation still
+continues in its session; when no working session fits or the router cannot
+decide, the message goes to the Vega conversation, which asks you.
 
 **Whitelisted group messages** are opt-in per group (up to 20 groups). Every
 regular message in a whitelisted group is subscribed per group via DWS (no
@@ -98,7 +100,10 @@ tool-restricting prompt is added inside the message.
 ## Where to look
 
 - [Multica personal notifications and dispatch acceptance](packages/dsh-vega/docs/使用指南.md#multica-派工与验收)
-  is opt-in. Vega merges new notifications per issue from the moment it
+  is opt-in: the Multica card starts off. Once the channel is on, personal
+  inbox notifications are received by default; an explicit
+  `multicaInboxEnabled: false` turns only the inbox off, dispatch tracking
+  stays on. Vega merges new notifications per issue from the moment it
   connects, even when the Multica client marks them read. Progress, delivery
   comments and later comments of the same issue within the validity window go
   straight back to the task's session and no longer pass through the Vega main
@@ -120,20 +125,27 @@ tool-restricting prompt is added inside the message.
 - [Harness guide](docs/HARNESS_GUIDE.md): `HarnessPorts`, the owner-turn
   proof, storage tables, tool registration, the composition root and the
   migration of an existing store.
-- [Architecture blueprint](docs/ARCHITECTURE_BLUEPRINT.md): the complete
-  design of this refactoring (in Chinese).
+- [Architecture blueprint](docs/ARCHITECTURE_BLUEPRINT.md): the design
+  baseline of this refactoring (in Chinese; a dated document — read its
+  header note first).
 - [Design index](docs/DESIGN.md) and [activity acceptance notes](docs/ACTIVITY.md):
   background and acceptance criteria.
 
 Repository layout:
 
 ```text
-packages/core         the kernel: no dependencies, English prompts
-packages/connectors   built-in connectors: dingtalk · gitlab · multica · jsonl
-packages/dsh-vega     DSH host adapter, UI and packaging scripts
-docs                  security notes, connector and harness guides, design docs
-一期/                 archive of the earlier plugin: sources and tests
+packages/core            the kernel: no dependencies, English prompts
+packages/connectors      built-in connectors: dingtalk · gitlab · multica · jsonl
+packages/dsh-vega        DSH host adapter, UI and packaging scripts
+docs                     security notes, connector and harness guides, design docs
+.github/workflows        CI: build, tests, demo and pack checks
+CONTRIBUTING.md          how to contribute
+THIRD_PARTY_LICENSES.md  license record of the dependencies
+packages/*/LICENSE       MIT license of each package
 ```
+
+The earlier single-file plugin (the phase-one prototype) is not part of the
+mainline; it is archived on the branch `chore/archive-phase-one`.
 
 `packages/core/test/repo-hygiene.test.ts` is the open-source compliance gate:
 layering, no channel vocabulary in the kernel, English comments and prompts,
@@ -159,3 +171,14 @@ needed. `npm run build -w dsh-vega` bundles `@vega/core` and `@vega/connectors`
 into `dist/`, so a host loads the plugin without installing those two packages
 (guarded by `test/bundle.test.ts`). The isolated drill on a real host is the
 checklist at the end of the harness guide.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and pull-request
+conventions.
+
+## License
+
+Vega is released under the [MIT license](LICENSE), Copyright (c) 2026
+DamonYanglong. The licenses of the dependencies are recorded in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
