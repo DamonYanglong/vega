@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Vega",
+    "description": "从侧栏「Vega」直达常驻对话。交代目标、接收进展、回复决定，点击对话顶部的星形头像查看任务时间线和待确认消息。跟进通过前台 Bash 调用 dws 发出的钉钉消息。内置隔离示例。",
+    "detail": "docs/DETAIL.md"
+  }
+}

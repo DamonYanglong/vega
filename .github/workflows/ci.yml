@@ -1,11 +1,25 @@
-name: Verify Vega
-on: [push, pull_request]
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+      - 'chore/**'
+  pull_request:
+
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
+    name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -18,28 +32,49 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run package
-      - name: Verify the packaged entry and preview installer commands
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Test
+        run: npm test
+      - name: Demo
+        run: npm run demo -w dsh-vega
+      - name: Pack
+        run: npm pack --dry-run -w dsh-vega
+      - name: Verify the pack list
+        env:
+          PACK_LIST: ${{ runner.temp }}/dsh-vega-pack.json
         run: |
-          node --input-type=module -e "import { activate, deactivate } from './build/dingrelay/entry.mjs'; if ([activate, deactivate].some(f => typeof f !== 'function')) process.exit(1)"
-          node build/install.mjs install --dry-run
-          node build/install.mjs update --dry-run
-          node build/install.mjs uninstall --dry-run
-      - run: npm run demo
-      - name: Archive the tested plugin
-        if: matrix.node == '24.x'
-        run: |
-          cd build
-          zip -q -X -r ../vega.zip .
-          cd ..
-          sha256sum vega.zip > vega.zip.sha256
-      - uses: actions/upload-artifact@v4
-        if: matrix.node == '24.x'
-        with:
-          name: vega-macos
-          path: |
-            vega.zip
-            vega.zip.sha256
-          if-no-files-found: error
+          npm pack --dry-run --json -w dsh-vega > "$PACK_LIST"
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const packed = JSON.parse(readFileSync(process.env.PACK_LIST, "utf8"));
+            const entries = Array.isArray(packed) ? packed : [packed];
+            const paths = entries.flatMap((packument) => (packument.files ?? []).map((file) => file.path));
+            const required = [
+              "LICENSE",
+              "dist/client.js",
+              "dist/src/index.js",
+              "dist/core/index.js",
+              "dist/connectors/src/index.js",
+              "dist/cordis.patch.yml",
+            ];
+            const missing = required.filter((name) => !paths.includes(name));
+            if (missing.length > 0) {
+              console.error(`missing from the dsh-vega package: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            // Declaration files (.d.ts) are the type surface of the package and ship;
+            // TypeScript sources, test directories and test files never do.
+            const forbidden = paths.filter((path) =>
+              /(?:^|\/)(?:test|tests|__tests__|fixtures)\//.test(path)
+              || /\.(?:test|spec)\.[cm]?js$/.test(path)
+              || (/\.tsx?$/.test(path) && !/\.d\.ts$/.test(path)),
+            );
+            if (forbidden.length > 0) {
+              console.error(`the package must not ship tests or TypeScript sources: ${forbidden.join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`pack list ok: ${paths.length} file(s), all required entries present`);
+          '

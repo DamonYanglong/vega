@@ -1,0 +1,34 @@
+# 隔离验证覆盖层：假模型 + 假 dws（虚构数据），不触碰真实钉钉、不用真实模型
+- insert:
+    - id: llm-pi-ai-fake-local
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: fake-local
+        displayName: Fake Local Model (isolated test)
+        apiKeyEnv: FAKE_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:63998/v1
+        models:
+          - id: fake-model
+            name: Fake Model
+            contextWindow: 128000
+- id: agent-default-model
+  config:
+    provider: fake-local
+    model: fake-model
+- id: dsh-vega
+  config:
+    artifactTtlMs: 86400000
+    staleAfterMs: 172800000
+    listen:
+      o2o: true
+      atMe: true
+      groups:
+        - cid-1
+    dwsCommand: /tmp/dsh-vega-isolated/fake-dws/dws
+    profile: ''
+    commandTimeoutMs: 20000
+    maxOutputBytes: 4194304
+    dot:
+      enabled: true
+      cwd: /tmp/dsh-vega-isolated/vega-dot

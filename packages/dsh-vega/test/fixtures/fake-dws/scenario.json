@@ -1,0 +1,73 @@
+{
+  "_comment": "假 dws 的缺省场景：全部为虚构数据。profiles 契约见 spike-dws.md §3.1；事件字段为 --flatten 后的 snake_case（§1.3）。",
+  "currentProfile": "dingfakecorp:10001",
+  "profiles": [
+    {
+      "profile": "dingfakecorp:10001",
+      "corpId": "dingfakecorp",
+      "corpName": "虚构企业甲",
+      "userId": "10001",
+      "userName": "测试用户甲",
+      "clientId": "fake-client-id",
+      "status": "active",
+      "expiresAt": "2099-01-01T00:00:00+08:00",
+      "refreshExpAt": "2099-02-01T00:00:00+08:00",
+      "isPrimary": false,
+      "isCurrent": true,
+      "isOrgCurrent": true
+    }
+  ],
+  "self": { "corpId": "dingfakecorp", "userId": "10001", "openDingTalkId": "openid-self-0001" },
+  "sendTaskId": "task-1",
+  "sentMessageId": "msg-out-1",
+  "sendStatus": "SUCCESS",
+  "conversationInfo": {
+    "cid-1": { "openConversationId": "cid-1", "singleChat": false, "title": "虚构群聊", "openConversationIdType": "open_conversation_id" },
+    "openid-peer-0001": { "openConversationId": "cid-o2o-1", "singleChat": true, "title": "虚构单聊" }
+  },
+  "messages": {
+    "msg-out-1": {
+      "messageId": "msg-out-1",
+      "conversationId": "cid-1",
+      "senderOpenDingTalkId": "openid-self-0001",
+      "senderUserId": "10001",
+      "createTime": "2099-01-01T10:00:00.000+08:00",
+      "text": "虚构出站消息",
+      "content": "{\"text\":\"虚构出站消息\"}",
+      "isSelf": true
+    },
+    "msg-in-1": {
+      "messageId": "msg-in-1",
+      "conversationId": "cid-1",
+      "senderOpenDingTalkId": "openid-peer-0001",
+      "senderUserId": "20002",
+      "createTime": "2099-01-01T10:05:00.000+08:00",
+      "text": "收到，稍后回复",
+      "quotedMessage": { "messageId": "msg-out-1", "conversationId": "cid-1", "senderOpenDingTalkId": "openid-self-0001", "createTime": "2099-01-01T10:00:00.000+08:00", "text": "虚构出站消息" },
+      "isSelf": false
+    }
+  },
+  "events": [
+    {
+      "content": "收到，稍后回复",
+      "conversation_id": "cid-1",
+      "create_time": "2099-01-01T10:05:00.000+08:00",
+      "event_id": "evt-1",
+      "event_time": 4102491900000,
+      "message_id": "msg-in-1",
+      "sender": "测试用户乙",
+      "sender_open_dingtalk_id": "openid-peer-0001",
+      "subscribe_id": "sub-user_im_message_receive_group",
+      "timestamp": 4102491900123,
+      "type": "user_im_message_receive_group",
+      "quoted_message": {
+        "content": "虚构出站消息",
+        "conversation_id": "cid-1",
+        "create_time": "2099-01-01T10:00:00.000+08:00",
+        "message_id": "msg-out-1",
+        "sender": "测试用户甲",
+        "sender_open_dingtalk_id": "openid-self-0001"
+      }
+    }
+  ]
+}

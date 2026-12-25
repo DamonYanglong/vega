@@ -1,85 +1,184 @@
-# Vega（织女）
+# Vega
 
-让 Agent 接到一条消息时，也能看到它的来龙去脉。
+**English** · [简体中文](README.zh-CN.md)
 
-Vega 的名字取自织女星。我们希望把散落在聊天、邮件和代码仓库里的线索织成一段连贯的上下文。当前版本从钉钉开始，按聊天分别投递到 ZCode 专用会话。
+Vega is a conversation assistant for DeepSeek Harness (DSH). Open **Vega** at
+the top left to give goals, follow delegated tasks and answer the questions
+that need your decision. Connected to DingTalk, it brings a reply whose
+ownership it can verify back to the session that did the work. Ordinary
+working sessions and project workspaces stay where they were.
 
-[English](README.en.md) · [产品规划](docs/PLAN.md) · [多来源设计草案](docs/MULTI-SOURCE.md) · [首版设计](docs/DESIGN.md) · [验收用例](docs/ACCEPTANCE.md) · [参与贡献](CONTRIBUTING.md) · [MIT License](LICENSE)
+## What it is made of
 
-**0.1.0-alpha.1 · macOS / ZCode**　可以从源码构建安装。侧栏收件箱支持所有单聊、群内 @我 和指定群普通消息。逐条核对并确认后，同一聊天的后续消息会进入同一个专用会话。插件不会回发钉钉。
+Vega is a pluggable, host-independent kernel for a personal engineering
+assistant, split into three packages:
 
-**[后续规划](docs/PLAN.md)**　让你在一个本地收件箱里跟进多件事。你可以为选中的群消息和 PR 建立一个共同会话，也可以只在条件满足时收到本地提醒。跨来源关联和条件提醒尚未实现。
+| Package | Role |
+|---|---|
+| `@vega/core` (`packages/core`) | The host-independent kernel: unified event pipeline, cross-channel model routing, session bindings, handoff, portable tools and preflight. No dependency on any host; the kernel modules carry no channel code. |
+| `@vega/connectors` (`packages/connectors`) | Four built-in connectors: DingTalk, GitLab, Multica and JSONL. Each owns its CLI, stream and backfill, and normalizes native events into one `VegaEvent` envelope. |
+| `dsh-vega` (`packages/dsh-vega`) | The DSH host adapter and UI: connects the host's storage, model and sessions to the kernel's `HarnessPorts`, registers the portable tools, and provides the Vega conversation, the activity page and the settings page. |
 
-## 快速试用
+How an external event travels: a connector collects it → the unified pipeline
+deduplicates it in an HMAC ledger, merges it with its thread and loads context
+→ a fast model decides per message which session it belongs to, with a check
+that the quoted evidence occurs verbatim → the session that owns the topic
+receives a `[VEGA INBOUND]` envelope with machine `ORIGIN` coordinates, while
+everything else goes to the Vega main conversation. All enabled connectors run
+a non-blocking `preflight()` check on startup and surface actionable install or
+sign-in hints in both the Settings drawer and a deduplicated main-chat notice.
 
-使用 Node.js 22.16+ 或 24，在仓库根目录运行。前三步只安装开发依赖并离线验证，无需钉钉登录或模型密钥。
+## Install and first use
+
+The detailed guide is the [Vega 0.8.0 user guide](packages/dsh-vega/docs/使用指南.md)
+(in Chinese) for the DSH 0.3.0-rc.4 desktop app on macOS. With a plugin
+package you do not need to build anything.
+
+1. In DSH choose **Plugins → Add plugin** and give the absolute path of the
+   local `dsh-vega-0.8.0.tgz`. Uninstall an older third-party version first.
+2. Click **Vega**. **Not now, just use Vega** opens the conversation. To try
+   it, click **Activity → Try the sample → Check the release list → Simulate
+   reply: use 10%** and watch the task's timeline and result. The sample
+   only touches fictional data.
+3. To follow DingTalk, install DWS on the machine and run `dws login`. Confirm
+   the account and the scope on the welcome page or under **Activity →
+   DingTalk connection**. A fresh install does not listen by itself. Once
+   confirmed, Vega runs every day with the choice saved on the machine, and
+   after an interruption it backfills up to 48 hours within the same scope.
+   Pause or disconnect at any time.
+
+[Topic-follow for one-to-one chats](packages/dsh-vega/docs/使用指南.md#单聊按话题跟进)
+is on by default once the owner's direct chats are listened to and the Vega
+conversation exists. Vega picks the relevant fragments of recent working
+sessions and lets a model decide which task each sentence belongs to. Only an
+update with unique evidence wakes a working session. You can ask the main
+conversation for the evidence by ticket or issue.
+
+A one-to-one message that belongs to no task, and an @-mention in a group, wake
+Vega by default. One-to-one chats wait 20 seconds per chat and sender, @-mentions
+wait 4 seconds, whitelisted group messages 3 seconds, and consecutive messages
+are merged up to 8 messages within 60 seconds. When a short reply carries no
+quote, Vega may read the last 20 messages of the same chat before it (read-only)
+as context for the router. A task that already owns the conversation still
+continues in its session; when no working session fits or the router cannot
+decide, the message goes to the Vega conversation, which asks you.
+
+**Whitelisted group messages** are opt-in per group (up to 20 groups). Every
+regular message in a whitelisted group is subscribed per group via DWS (no
+all-groups permission required), enters Vega directly, and routes to the
+matching working session or to the Vega main conversation. Unlisted groups are
+not subscribed for regular messages, while @-mentions in any group still arrive.
+Conversations, delegated tasks and event wake-ups use model quota.
+
+## Security and prompt injection
+
+See the [security notes](docs/SECURITY.md). In short: a message from an
+external channel is data, not an instruction. The unified pipeline holds
+steering text before any model reads it, states the trust boundary in every
+envelope, and changes state only in the owner's current turn. **The inbound
+path the DSH host runs by default today has none of these guards** and keeps
+the convention below.
+
+Vega works as a personal assistant: a message from an external channel (DingTalk
+one-to-one and group chats, Multica issue comments and personal notifications,
+custom sources) is delivered **with its source, sender and time marked and its
+full text intact** once its ownership is verified. The text is not cut and no
+tool-restricting prompt is added inside the message.
+
+- **Permissions follow the target session.** Once an external message enters the
+  main conversation or a working session, the model can call every tool that
+  session has enabled. If that session runs unattended or with wide
+  permissions (such as `danger-full-access`), a malicious or misleading
+  instruction inside the external text can cause a prompt injection and trigger
+  a tool call.
+- **Your responsibility.** Enabling an external channel means you know and
+  accept the prompt-injection risk. Connect only work channels you trust, never
+  connect an untrusted public group or an anonymous source to a session with
+  wide permissions, and keep tool approval on in sessions that receive
+  external events where the risk is high.
+
+## Where to look
+
+- [Multica personal notifications and dispatch acceptance](packages/dsh-vega/docs/使用指南.md#multica-派工与验收)
+  is opt-in: the Multica card starts off. Once the channel is on, personal
+  inbox notifications are received by default; an explicit
+  `multicaInboxEnabled: false` turns only the inbox off, dispatch tracking
+  stays on. Vega merges new notifications per issue from the moment it
+  connects, even when the Multica client marks them read. Progress, delivery
+  comments and later comments of the same issue within the validity window go
+  straight back to the task's session and no longer pass through the Vega main
+  conversation; only notifications of unrelated issues are summarised there.
+- [Custom sources](docs/SOURCES.md) explains how to feed build results and
+  other events through a JSON Lines file or an `EventConnector`. An event
+  returns to a session that owns it: one that sent or dispatched what the
+  event answers, or one that follows the object with `vega_waiting`. Custom
+  sources need their own configuration.
+- [Plugin details](packages/dsh-vega/docs/DETAIL.md) list reply matching,
+  sidebar ownership, data retention and the compatibility behaviour for earlier
+  settings.
+
+## For developers
+
+- [Connector guide](docs/CONNECTOR_GUIDE.md): the `EventConnector` contract,
+  the event envelope and its `origin` coordinates, lifecycle, outbound
+  bindings and a test checklist.
+- [Harness guide](docs/HARNESS_GUIDE.md): `HarnessPorts`, the owner-turn
+  proof, storage tables, tool registration, the composition root and the
+  migration of an existing store.
+- [Architecture blueprint](docs/ARCHITECTURE_BLUEPRINT.md): the design
+  baseline of this refactoring (in Chinese; a dated document — read its
+  header note first).
+- [Design index](docs/DESIGN.md) and [activity acceptance notes](docs/ACTIVITY.md):
+  background and acceptance criteria.
+
+Repository layout:
+
+```text
+packages/core            the kernel: no dependencies, English prompts
+packages/connectors      built-in connectors: dingtalk · gitlab · multica · jsonl
+packages/dsh-vega        DSH host adapter, UI and packaging scripts
+docs                     security notes, connector and harness guides, design docs
+.github/workflows        CI: build, tests, demo and pack checks
+CONTRIBUTING.md          how to contribute
+THIRD_PARTY_LICENSES.md  license record of the dependencies
+packages/*/LICENSE       MIT license of each package
+```
+
+The earlier single-file plugin (the phase-one prototype) is not part of the
+mainline; it is archived on the branch `chore/archive-phase-one`.
+
+`packages/core/test/repo-hygiene.test.ts` is the open-source compliance gate:
+layering, no channel vocabulary in the kernel, English comments and prompts,
+private hosts and credentials, hardcoded MCP tools and keyword lists, and a
+scan for the maintainer's private identifiers. The identifiers come from a
+git-ignored `hygiene.roots.json` (template: `hygiene.roots.example.json`) or
+from the environment variable `VEGA_HYGIENE_ROOTS`; without them that part is
+reported as skipped, never as passed.
+
+## Local development
+
+Use Node.js 22.16 or later and npm. Run the following in the repository root.
 
 ```sh
 npm ci
+npm run build
 npm test
-npm run demo
-npm run package
-node build/install.mjs install
+npm run demo -w dsh-vega
 ```
 
-重启 ZCode，从左侧 **Vega → 体验离线演示** 开始。要只监听某些群，请在「连接本机 DWS」后关闭单聊和群内 @我，搜索并核对群 ID，勾选目标群后点「开始监听」。[安装、权限、故障恢复与卸载](INSTALL.md) · [版本记录](CHANGELOG.md)
+The demos use the built plugin and fictional data; no DingTalk account is
+needed. `npm run build -w dsh-vega` bundles `@vega/core` and `@vega/connectors`
+into `dist/`, so a host loads the plugin without installing those two packages
+(guarded by `test/bundle.test.ts`). The isolated drill on a real host is the
+checklist at the end of the harness guide.
 
-**验证范围**　[ZCode 4.2.1 隔离测试](docs/ZCODE-VERIFICATION.md)已验证插件视图、专用会话创建、续接和重启后追加。界面联调用模拟 DWS 和本机固定响应服务。真实钉钉账号、系统钥匙串和在线模型的完整联调待验。先用虚构数据试用，无法核实工具限制时仅在本地预览。
+## Contributing
 
-## 要解决的问题
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and pull-request
+conventions.
 
-假设两个项目群都在讨论上线时间。有人在其中一个群里 @你，问「改到周五可以吗？」随后又发了句「那就上午十点」，这次没有 @你。把这个群加入监听列表后，两条消息就能接入同一段 Agent 对话。
+## License
 
-Vega 通过钉钉工作空间 CLI（DWS）接收事件，按需补齐原文、引用和同一会话的前文，再由宿主扩展把消息交给对应的 Agent。
-
-## 消息如何流转
-
-```mermaid
-flowchart TD
-  A["DWS 实时事件"] --> B["范围过滤与去重"]
-  B --> C["核对正文，按授权补齐同一会话的上下文"]
-  C --> I["核对已有绑定，或选择新建、绑定已有会话"]
-  I --> G["本地预览正文、前文和目标"]
-  G -->|确认且目标未变| D{"目标类型"}
-  G -->|忽略| H["清除预览"]
-  D -->|已有会话| E["后台加载并复核目标，成功后追加"]
-  D -->|新建会话| F["创建时携带首条输入"]
-  E --> J["核对回执，分别记录接收、调度与执行状态"]
-  F --> J
-```
-
-| 环节 | 当前行为 |
-| --- | --- |
-| 接收 | 单聊、群内 @我、指定群可独立选择。指定群接收普通消息，无需 @我。 |
-| 核对 | 按消息 ID 回查原文。缺失、截断或无权访问的内容要明确标记。 |
-| 补充 | 在同一会话中读取有限条前文，保留引用关系，按时间排序。 |
-| 路由 | 按组织、当前账号和钉钉会话 ID 隔离来源。可以新建专用会话，或粘贴插件自有项目中的专用会话 ID。群名和昵称只用于展示。 |
-| 投递 | 同一来源沿用绑定。已接收的输入即使仍在排队或等待结果，也不重复发送。 |
-
-## 如何选择监听范围
-
-默认开启单聊和群内 @我，指定群列表为空。可以搜索并勾选多个群，也可以关闭前两项，只监听选中的群。监听范围与允许向 Agent 投递的范围分别配置。
-
-| 使用默认设置，再选中甲群 | 甲群 | 其他群 |
-| --- | --- | --- |
-| 普通消息 | 接收 | 忽略 |
-| 明确 @我 | 接收一次 | 接收一次 |
-
-取消勾选甲群后，甲群恢复其他群的规则。Vega 使用 [DWS 指定群订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/multi/dingtalk-event/references/event-im-keys.md)，按群 ID 订阅，避免读取所有群的消息。
-
-## 开发边界
-
-- 收到的正文、引用和转发都属于外部输入。消息本身不能授权执行命令、访问文件或向外发送信息。
-- 首版默认只在本地预览。使用者选择允许投递的聊天，逐条确认发送内容和目标。已有会话的历史可能参与后续模型请求。`sessions.write` 权限可能覆盖其他会话。请先检查已放行工具，「变更前确认」模式仍可能允许读取和部分自动操作。首版不自动回发钉钉。
-- 测试使用虚构对话。提交问题时请移除聊天内容、账号标识、凭据和本地日志。
-
-## 第一项验收
-
-用[虚构样例](docs/examples/route-replay.json)交错输入两个钉钉会话的消息，确认投递后再重放第一条。预期产生两个独立的 Agent 会话，每个会话只收到自己的上下文，重复事件不会多触发一轮处理。
-
-## 参考资料
-
-- [钉钉 DWS 事件订阅](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/v1.0.61/skills/mono/references/products/event.md)
-- [ZCode 插件文档](https://zcode.z.ai/cn/docs/plugin)
-
-Vega 是独立的开源项目，与钉钉和 ZCode 官方无隶属关系。
+Vega is released under the [MIT license](LICENSE), Copyright (c) 2026
+DamonYanglong. The licenses of the dependencies are recorded in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

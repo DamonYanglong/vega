@@ -1,4 +1,6 @@
 # Credentials and local state
+# Open-source hygiene: the maintainer's private roots are never committed (see hygiene.roots.example.json)
+hygiene.roots.json
 .env
 .env.*
 !.env.example
@@ -32,4 +34,4 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
-.dingrelay-build-*/
+*.tgz

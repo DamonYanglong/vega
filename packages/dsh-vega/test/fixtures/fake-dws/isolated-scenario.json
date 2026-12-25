@@ -1,0 +1,84 @@
+{
+ "_comment": "假 dws 的缺省场景：全部为虚构数据。profiles 契约见 spike-dws.md §3.1；事件字段为 --flatten 后的 snake_case（§1.3）。",
+ "currentProfile": "dingfakecorp:10001",
+ "profiles": [
+  {
+   "profile": "dingfakecorp:10001",
+   "corpId": "dingfakecorp",
+   "corpName": "虚构企业甲",
+   "userId": "10001",
+   "userName": "测试用户甲",
+   "clientId": "fake-client-id",
+   "status": "active",
+   "expiresAt": "2099-01-01T00:00:00+08:00",
+   "refreshExpAt": "2099-02-01T00:00:00+08:00",
+   "isPrimary": false,
+   "isCurrent": true,
+   "isOrgCurrent": true
+  }
+ ],
+ "self": {
+  "corpId": "dingfakecorp",
+  "userId": "10001",
+  "openDingTalkId": "openid-self-0001"
+ },
+ "sendTaskId": "task-2",
+ "sentMessageId": "msg-out-2",
+ "sendStatus": "SUCCESS",
+ "conversationInfo": {
+  "cid-1": {
+   "openConversationId": "cid-1",
+   "singleChat": false,
+   "title": "虚构群聊"
+  },
+  "openid-peer-0001": {
+   "openConversationId": "cid-o2o-1",
+   "singleChat": true,
+   "title": "虚构单聊"
+  }
+ },
+ "messages": {
+  "msg-out-2": {
+   "messageId": "msg-out-2",
+   "conversationId": "cid-1",
+   "senderOpenDingTalkId": "openid-self-0001",
+   "senderUserId": "10001",
+   "createTime": "2026-12-19 17:43:16",
+   "text": "请验收第三部分",
+   "isSelf": true
+  },
+  "msg-out-1": {
+   "messageId": "msg-out-1",
+   "conversationId": "cid-o2o-1",
+   "senderOpenDingTalkId": "openid-self-0001",
+   "senderUserId": "10001",
+   "createTime": "2026-12-19 13:16:12",
+   "text": "请验收",
+   "isSelf": true
+  }
+ },
+ "events": [
+  {
+   "type": "user_im_message_receive_group",
+   "event_id": "evt-b",
+   "message_id": "msg-in-b",
+   "conversation_id": "cid-1",
+   "sender": "测试用户乙",
+   "sender_open_dingtalk_id": "openid-peer-0001",
+   "subscribe_id": "sub-user_im_message_receive_group",
+   "create_time": "2026-12-19 17:48:16",
+   "event_time": 0,
+   "timestamp": 0,
+   "content": "收到，稍后回复",
+   "quoted_message": {
+    "message_id": "msg-out-2",
+    "conversation_id": "cid-1",
+    "sender_open_dingtalk_id": "openid-self-0001",
+    "create_time": "2026-12-19 17:43:16",
+    "content": "请验收第三部分"
+   }
+  }
+ ],
+ "firstEventDelayMs": 95000,
+ "eventIntervalMs": 10000
+}

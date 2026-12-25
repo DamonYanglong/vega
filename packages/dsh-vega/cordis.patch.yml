@@ -1,0 +1,46 @@
+# dsh-vega 的 bundle patch 层：仅插入一行 Host 插件。
+# `config` 的默认值与 src/plugin.ts 里 Config 的默认值保持一致；用户可在自己的
+# cordis.patch.yml 里按 id `dsh-vega` 覆盖（覆盖会整体替换 config，不深合并）。
+- insert:
+    - id: dsh-vega
+      name: 'dsh-vega'
+      config:
+        # 出站凭据有效期：24 小时
+        artifactTtlMs: 86400000
+        # 事件时间早于检查点多长时间以上视为过期：48 小时
+        staleAfterMs: 172800000
+        # 可独立停用 DWS。自定义来源逐个显式登记。
+        # 首次在 Vega 入口由本人确认账号和范围，持久选择由 DSH 保存。
+        connectionMode: managed
+        dwsEnabled: true
+        # 后台分类与召回标签卡提取使用的快速模型：留空自动优选同供应商 5.3-flash（low 推理），填 off 保持主模型，或填 provider:model
+        fastModel: ''
+        # 目标会话繁忙时的投递策略：follow-dsh=跟随 DSH 设置，steer=插话，wait-idle=等会话空闲，queue=排队
+        busyDelivery: follow-dsh
+        # 本机默认 Multica 个人账号，开启后跟踪已登记的派工。
+        # Multica 连接开启时默认同时接收个人新通知并交给会话模型；如需关闭，
+        # 在配置里显式写 multicaInboxEnabled: false（不写即跟随连接开关）。
+        multicaEnabled: false
+        # 本机默认 GitLab 个人账号（glab），开启后跟进个人待办、MR 冲突及合入主干流水线终态。
+        gitlabEnabled: false
+        jsonlSources: []
+        # 监听范围
+        listen:
+          o2o: true
+          atMe: true
+          groups: []
+        # dws 可执行文件（PATH 上的裸名字或绝对路径）
+        dwsCommand: dws
+        # 指定使用的 dws profile（corpId:userId）；留空则在唯一活跃账号时自动选择
+        profile: ''
+        # 单次 dws 查询命令的超时
+        commandTimeoutMs: 20000
+        # 单次 dws 查询命令的最大输出（字节，超出只保留尾部）
+        maxOutputBytes: 4194304
+        # Vega 对话（Dot 入口）：常驻会话，开任务、收转达、向你汇报
+        dot:
+          enabled: true
+          # 工作目录（也是开出任务的默认目录）；留空 = ~/.dsh/vega，支持 ~/... 写法
+          cwd: ''
+          # 主对话主动委派的 vega_task 子任务完成/待决定时：wake=唤醒主对话，inject=只注入，off=关闭
+          taskRelay: wake
