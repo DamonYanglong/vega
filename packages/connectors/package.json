@@ -1,0 +1,29 @@
+{
+  "name": "@vega/connectors",
+  "version": "0.1.0-alpha.1",
+  "description": "Vega connectors: pluggable event sources (DingTalk, GitLab, Multica, JSONL) built on the EventConnector contract.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./dingtalk": "./dist/src/dingtalk/index.js",
+    "./gitlab": "./dist/src/gitlab/index.js",
+    "./multica": "./dist/src/multica/index.js",
+    "./jsonl": "./dist/src/jsonl/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\""
+  },
+  "dependencies": {
+    "@vega/core": "file:../core",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "typescript": "5.8.3"
+  }
+}

@@ -1,18 +1,18 @@
 {
-  "name": "vega",
-  "version": "0.1.0-alpha.1",
-  "description": "Preview DingTalk messages locally and route approved context to a dedicated ZCode session.",
-  "license": "MIT",
+  "name": "vega-workspace",
   "private": true,
+  "description": "Vega workspace: the host-independent kernel, the event connectors and the host adapters.",
+  "license": "MIT",
   "type": "module",
-  "engines": {"node": ">=22.16.0"},
-  "bin": {"vega":"dist/src/cli.js","dingrelay":"dist/src/cli.js"},
+  "engines": { "node": ">=22.16.0" },
+  "workspaces": [
+    "packages/core",
+    "packages/connectors",
+    "packages/dsh-vega"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/test/*.test.js",
-    "demo": "node dist/src/cli.js demo",
-    "start": "node dist/src/cli.js",
-    "package": "npm run build && node scripts/package.mjs"
+    "build": "npm run build -w @vega/core && npm run build -w @vega/connectors && npm run build -w dsh-vega",
+    "test": "npm run test -w @vega/core && npm run test -w @vega/connectors && npm run test -w dsh-vega"
   },
   "devDependencies": {
     "@types/node": "22.15.30",

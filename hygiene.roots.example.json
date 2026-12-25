@@ -1,0 +1,8 @@
+{
+  "$comment": "Open-source hygiene gate (packages/core/test/repo-hygiene.test.ts). Copy this file to hygiene.roots.json, which is git-ignored, or provide the same list in the environment variable VEGA_HYGIENE_ROOTS (a JSON array, or entries separated by newlines or commas). Every entry is matched case-insensitively as a literal substring of every text file git knows; one hit fails the gate. Keep entries specific: a root that is also an ordinary word fails the build for the wrong reason. Without a roots file the gate reports the root scan as skipped, never as passed.",
+  "roots": [
+    "example-corp",
+    "an-internal-host-name",
+    "Zhang San"
+  ]
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Vega">
+  <!-- 原创图标：织女星（天琴座 α）与五条“回信”轨迹汇聚到中心，全部使用主题无关的固定色。 -->
+  <rect width="64" height="64" rx="14" fill="#1b2340"/>
+  <g stroke="#8fb7ff" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.85">
+    <path d="M10 50 C 22 44, 30 38, 32 32"/>
+    <path d="M54 48 C 44 42, 36 37, 32 32"/>
+    <path d="M14 14 C 22 22, 28 27, 32 32"/>
+    <path d="M50 12 C 42 20, 36 26, 32 32"/>
+    <path d="M32 6 C 32 16, 32 24, 32 32"/>
+  </g>
+  <circle cx="32" cy="32" r="4.5" fill="#f5f8ff"/>
+  <circle cx="32" cy="32" r="10" fill="none" stroke="#f5f8ff" stroke-width="1.5" opacity="0.5"/>
+</svg>

@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+/*
+ * 假 dws：仅供 dsh-vega 的单元测试与隔离集成使用。只输出虚构数据。
+ *
+ * 行为由环境变量 FAKE_DWS_SCENARIO 指向的 JSON 场景驱动（缺省用同目录 scenario.json），
+ * 每次被调用都把 argv 追加到 FAKE_DWS_LOG 指向的文件（若设置），便于测试断言。
+ *
+ * 覆盖的子命令（契约依据 dot-research/spike-dws.md）：
+ *   profile list                                   {success, currentProfile, profiles[...]}
+ *   contact user get-self                          {success, result:[{orgEmployeeModel:{corpId,userId,openDingTalkId}}]}
+ *   chat message send|reply ...                    {ok:true,outcome:'success',data:{success:true,result:{openTaskId}}}
+ *   chat message query-send-status --open-task-id  {success:true,result:{sendStatus:'SUCCESS',openMessageId,openConversationId}}
+ *   chat +messages-mget --msg-ids a,b --no-reactions {success:true,complete:true,messages:[...]}
+ *   chat conversation-info --open-dingtalk-id|--conversation-id {success:true,result:{conversationInfo:{singleChat,...}}}
+ *   chat message list ...                          {success:true,result:{messages:[...]}}
+ *   event consume <keys...>                        stderr 先打 subscription/ready 行，stdout 吐 ndjson 事件；
+ *                                                  stdin 关闭或 SIGTERM → stderr 打 exited 行，exit 0
+ *   event consume ... --dry-run                    不连 bus、不打 ready
+ *   --version
+ */
+// 以 ESM 运行（Node 对无扩展名脚本默认按 ESM 解析）。
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+const argv = process.argv.slice(2)
+const scenarioPath = process.env.FAKE_DWS_SCENARIO || path.join(__dirname, 'scenario.json')
+const scenario = JSON.parse(fs.readFileSync(scenarioPath, 'utf8'))
+// 可选：模拟慢命令（毫秒），用于测试超时。
+if (scenario.commandDelayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, scenario.commandDelayMs)
+if (process.env.FAKE_DWS_LOG) fs.appendFileSync(process.env.FAKE_DWS_LOG, JSON.stringify(argv) + '\n')
+
+// 同步写：process.exit 不会冲刷管道里未写完的异步输出。
+function emit(value, format) {
+  if (format === 'ndjson') {
+    for (const item of Array.isArray(value) ? value : [value]) fs.writeSync(1, JSON.stringify(item) + '\n')
+    return
+  }
+  fs.writeSync(1, JSON.stringify(value) + '\n')
+}
+
+function flagValue(name) {
+  const index = argv.indexOf(name)
+  if (index >= 0) return argv[index + 1]
+  const prefixed = argv.find((item) => item.startsWith(name + '='))
+  return prefixed === undefined ? undefined : prefixed.slice(name.length + 1)
+}
+function hasFlag(name) {
+  return argv.includes(name) || argv.some((item) => item.startsWith(name + '='))
+}
+
+const format = flagValue('--format') || flagValue('-f') || 'json'
+// 去掉全局 flag，只保留命令词与业务 flag
+const words = argv.filter((item, index) => {
+  if (item.startsWith('--') || item.startsWith('-f')) return false
+  const previous = argv[index - 1] || ''
+  return !['--format', '-f', '--profile', '--open-task-id', '--msg-ids', '--open-dingtalk-id', '--conversation-id', '--group', '--user', '--ref-msg-id', '--ref-sender', '--content', '--text', '--duration', '--ttl', '--limit', '--page-size', '--cursor', '--direction', '--time'].includes(previous)
+})
+
+if (argv.includes('--version')) {
+  process.stdout.write('dws version v0.0.0-fake\n')
+  process.exit(0)
+}
+
+const command = words.join(' ')
+const profiles = scenario.profiles || []
+const self = scenario.self || { openDingTalkId: 'openid-self-0001', corpId: 'dingfakecorp', userId: '10001' }
+const messages = scenario.messages || {}
+const conversationInfo = scenario.conversationInfo || {}
+// 可选：按命令文本匹配的一组发送（隔离演练里第二个会话发往另一个群），各自有任务号、消息号和会话；未命中的发送用场景级的 sendTaskId / sentMessageId。
+const outboundOf = (text) => (scenario.outbound || []).find((item) => text.includes(item.match))
+const sentBy = (taskId) => (scenario.outbound || []).find((item) => item.sendTaskId === taskId)
+
+if (command === 'profile list') {
+  emit({ success: true, currentProfile: scenario.currentProfile ?? profiles[0]?.profile ?? null, profiles }, format)
+  process.exit(0)
+}
+if (command === 'contact user get-self') {
+  emit({ success: true, result: [{ isAdmin: false, orgEmployeeModel: { corpId: self.corpId, userId: self.userId, orgUserName: '测试用户甲', openDingTalkId: self.openDingTalkId, orgName: '虚构企业' } }] }, format)
+  process.exit(0)
+}
+if (/^chat message (send|reply)(\s|$)/.test(command)) {
+  if (hasFlag('--dry-run')) {
+    emit({ ok: true, outcome: 'success', dry_run: true, data: { dry_run: true, executed: false, arguments: { content: flagValue('--content') || flagValue('--text') || words.slice(3).join(' ') } } }, format)
+    process.exit(0)
+  }
+  const taskId = outboundOf(argv.join(' '))?.sendTaskId ?? scenario.sendTaskId ?? 'task-1'
+  emit({ ok: true, outcome: 'success', data: { success: true, result: { openTaskId: taskId } } }, format)
+  process.exit(0)
+}
+if (/^chat message query-send-status(\s|$)/.test(command) || command === 'chat +messages-query-send-status') {
+  const taskId = flagValue('--open-task-id')
+  const pending = scenario.sendStatus === 'PENDING'
+  const sent = sentBy(taskId)
+  emit({ success: true, result: { openTaskId: taskId, sendStatus: pending ? 'PENDING' : 'SUCCESS', openMessageId: pending ? undefined : sent?.sentMessageId ?? scenario.sentMessageId ?? 'msg-out-1', openConversationId: sent?.conversationId ?? 'cid-1', retryable: false } }, format)
+  process.exit(pending ? 2 : 0)
+}
+if (command === 'chat +messages-mget') {
+  const ids = (flagValue('--msg-ids') || '').split(',').map((item) => item.trim()).filter(Boolean)
+  const found = ids.map((id) => messages[id]).filter(Boolean)
+  emit({ success: true, complete: found.length === ids.length, messages: found }, format)
+  process.exit(found.length ? 0 : 3)
+}
+if (command === 'chat conversation-info') {
+  const key = flagValue('--open-dingtalk-id') || flagValue('--conversation-id') || flagValue('--group') || flagValue('--user')
+  const info = conversationInfo[key] || { openConversationId: 'cid-1', singleChat: true, title: '虚构单聊' }
+  emit({ success: true, result: { conversationInfo: info } }, format)
+  process.exit(0)
+}
+if (command === 'chat +chat-list') {
+  const rawChats = Array.isArray(scenario.chats) ? scenario.chats : []
+  const excludeMuted = hasFlag('--exclude-muted')
+  const filtered = excludeMuted ? rawChats.filter((c) => !c.muted) : rawChats
+  const chats = filtered.map(({ openConversationId, name, conversationType }) => ({
+    chatMode: 'group',
+    conversationType: conversationType || 'group',
+    name,
+    openConversationId,
+  }))
+  emit({
+    chats,
+    complete: true,
+    count: chats.length,
+    effectivePageSize: Number(flagValue('--page-size') || 100),
+    failedCount: 0,
+    failures: [],
+    hasMore: false,
+    nextCursor: 0,
+    pagesFetched: 1,
+    paginationKnown: true,
+    partial: false,
+    requestedTypes: ['group'],
+  }, format)
+  process.exit(0)
+}
+if (command === 'chat message list') {
+  const list = Object.values(messages).filter((message) => message.conversationId === (flagValue('--conversation-id') || flagValue('--open-dingtalk-id') || 'cid-1'))
+  emit({ success: true, result: { messages: list, nextCursor: null } }, format)
+  process.exit(0)
+}
+function consume() {
+  const keys = words.slice(2)
+  if (hasFlag('--dry-run')) {
+    process.stdout.write(`dws event consume — dry run (no bus connection will be made)\n  event_types      : ${keys.join(',')}\n  format           : ${format}\n  flatten          : true\n`)
+    process.exit(0)
+  }
+  const events = scenario.events || []
+  let received = 0
+  const started = Date.now()
+  for (const key of keys) process.stderr.write(`[event] subscription event_key=${key} subscribe_id=sub-${key}\n`)
+  if (keys.length === 1) {
+    process.stderr.write(`[event] ready event_key=${keys[0]} bus_pid=${process.pid} subscribe_id=sub-${keys[0]}\n`)
+  } else {
+    process.stderr.write(`[event] ready event_count=${keys.length} bus_pid=${process.pid}\n`)
+  }
+  process.stderr.write('[event] bus source=inferred state=connected idle_timeout=300s\n')
+  const exited = (reason) => {
+    fs.writeSync(2, `[event] exited — received ${received} event(s) in ${((Date.now() - started) / 1000).toFixed(3)}s (reason: ${reason})\n`)
+    process.exit(0)
+  }
+  let stopping = false
+  const stop = (reason) => {
+    if (stopping) return
+    stopping = true
+    // 模拟远端退订：受控退出，exit 0
+    setTimeout(() => exited(reason), scenario.exitDelayMs ?? 50)
+  }
+  // 让 stdin 进入流动模式：否则管道 EOF 不会触发 'end'，且进程没有活动句柄会自然退出。
+  process.stdin.resume()
+  if (!scenario.ignoreStdinEnd) {
+    process.stdin.on('end', () => stop('stdin'))
+    process.stdin.on('close', () => stop('stdin'))
+  } else {
+    // 模拟「有总线连接撑着进程」：stdin 关闭不退出，只有信号能让它退出。
+    setInterval(() => {}, 60_000)
+  }
+  process.on('SIGTERM', () => stop('signal'))
+  const duration = flagValue('--duration')
+  if (duration) {
+    const match = /^(\d+)(ms|s|m)$/.exec(duration)
+    const ms = match ? Number(match[1]) * ({ ms: 1, s: 1000, m: 60000 })[match[2]] : 0
+    setTimeout(() => stop('timeout'), ms)
+  }
+  const lines = Array.isArray(events) ? events : []
+  let index = 0
+  // 可选闸门：事件等到文件出现才发出，让隔离演练在前置条件成立后再放出回帖。scenario.emitWhen 管首条事件，单条事件的 emitWhen 优先。
+  const gate = typeof scenario.emitWhen === 'string' ? scenario.emitWhen : undefined
+  const gateOf = (line) => (line && typeof line === 'object' && typeof line.emitWhen === 'string' ? line.emitWhen : gate)
+  const pump = () => {
+    if (stopping) return
+    if (index >= lines.length) {
+      if (scenario.consumeExitWhenDrained) stop('limit')
+      return // 否则常驻，等待 stdin 关闭或 SIGTERM
+    }
+    const waiting = gateOf(lines[index])
+    if (waiting !== undefined && !fs.existsSync(waiting)) {
+      setTimeout(pump, 250)
+      return
+    }
+    const line = lines[index++]
+    // 带 require_key 或 --group 的监听只发出匹配的事件（多个监听进程并存时，事件不会被重复推送）。
+    if (line && typeof line === 'object') {
+      if (line.require_key && !keys.includes(line.require_key)) return pump()
+      const boundGroup = flagValue('--group')
+      if (boundGroup && (!keys.includes(line.type) || (line.conversation_id && line.conversation_id !== boundGroup))) return pump()
+    }
+    // 只对实时夹具按发出时刻赋值，避免宿主冷启动使模拟消息早于订阅窗口。
+    if (line?.create_time === 'at-emission') line.create_time = Date.now()
+    process.stdout.write((typeof line === 'string' ? line : JSON.stringify(line)) + '\n')
+    received += 1
+    setTimeout(pump, scenario.eventIntervalMs ?? 10)
+  }
+  setTimeout(pump, scenario.firstEventDelayMs ?? 20)
+}
+
+if (/^event consume(\s|$)/.test(command)) {
+  // consume 只注册 stdin/SIGTERM 处理与事件泵后即返回；进程由这些句柄保持存活。
+  consume()
+} else {
+  emit({ ok: false, outcome: 'failure', error: { type: 'validation', subtype: 'unknown_command', exit_code: 3, message: `fake dws: unsupported command ${command}` } }, format)
+  process.exit(3)
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Vega",
+    "description": "Open Vega in the sidebar to continue your chat, follow progress and reply to decisions. Select the star avatar to review timelines and route replies. Tracks DingTalk messages sent with dws in foreground Bash. Includes an isolated example.",
+    "detail": "docs/DETAIL.md"
+  }
+}
