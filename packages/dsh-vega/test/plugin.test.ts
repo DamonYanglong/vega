@@ -383,6 +383,9 @@ test('Config schema: an empty input gives the defaults, a partial input is compl
   expectLine('busyDelivery', 'follow-dsh')
   expectLine('gitlabEnabled', 'false')
   expectLine('multicaEnabled', 'false')
+  // The inbox of Multica follows the connector: the default stays unset, so an explicit false is the only way to turn it off.
+  assert.equal('multicaInboxEnabled' in defaults, false)
+  assert.doesNotMatch(yml, /^\s*multicaInboxEnabled:/m, 'cordis.patch.yml ships no multicaInboxEnabled default')
   expectLine('artifactTtlMs', String(DEFAULT_PLUGIN_CONFIG.artifactTtlMs))
   expectLine('staleAfterMs', String(DEFAULT_PLUGIN_CONFIG.staleAfterMs))
   expectLine('o2o', String(DEFAULT_PLUGIN_CONFIG.listen.o2o))

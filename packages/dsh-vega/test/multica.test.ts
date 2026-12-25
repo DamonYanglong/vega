@@ -72,16 +72,56 @@ const ownerSession = (events: FakeHostSession['events'] = ownerTurn('把这个�
 
 const inboundOf = (host: FakeHost) => host.delivered.filter(item => textOf(item.message).startsWith('[VEGA INBOUND'))
 
-/** Applies the plugin with Multica on and the CLI off. */
+/** Applies the plugin with Multica on, the inbox explicitly off and the CLI off. */
 async function apply(host: FakeHost, client: MulticaClient, t: TestContext) {
   const cwd = await mkdtemp(join(tmpdir(), 'vega-multica-'))
   t.after(() => rm(cwd, { recursive: true, force: true }))
   const config: PluginConfig = {
     ...DEFAULT_PLUGIN_CONFIG, connectionMode: 'configured', dwsEnabled: false, multicaEnabled: true,
+    multicaInboxEnabled: false,
     dot: { ...DEFAULT_PLUGIN_CONFIG.dot, cwd },
   }
   await createVegaPlugin({ multicaClient: async () => client }).apply(host.ctx as unknown as Context, config)
 }
+
+test('the Multica inbox follows the card: it is on unless the key is explicitly false, and dispatch tracking stays on', { timeout: 20_000 }, async t => {
+  const receipt = { id: ISSUE, identifier: 'LAB-22', workspace_id: WORKSPACE, assignee_type: 'squad', assignee_id: SQUAD,
+    updated_at: new Date(NOW - 60_000).toISOString(), status: 'in_progress', title: '演练：整理验收清单' }
+  for (const inboxKey of [undefined, false, true] as const) {
+    const reads = { inbox: 0 }
+    const client: MulticaClient = {
+      workspaceId: WORKSPACE, partition: 'local-owner',
+      async current() { return true },
+      async issue(key: string) { return key === ISSUE ? receipt : undefined },
+      async runs() { return [] },
+      async comments() { return [] },
+      async inbox() { reads.inbox++; return [] },
+      async subscribe(signal, _onFrame, ready) {
+        ready()
+        await new Promise<void>(done => signal.addEventListener('abort', () => done(), { once: true }))
+      },
+    }
+    const host = fakeHost({ sessions: [ownerSession()] })
+    t.after(() => host.dispose())
+    const cwd = await mkdtemp(join(tmpdir(), 'vega-multica-inbox-'))
+    t.after(() => rm(cwd, { recursive: true, force: true }))
+    const config: PluginConfig = {
+      ...DEFAULT_PLUGIN_CONFIG, connectionMode: 'configured', dwsEnabled: false, multicaEnabled: true,
+      ...(inboxKey === undefined ? {} : { multicaInboxEnabled: inboxKey }),
+      dot: { ...DEFAULT_PLUGIN_CONFIG.dot, cwd },
+    }
+    await createVegaPlugin({ multicaClient: async () => client }).apply(host.ctx as unknown as Context, config)
+    const card = (await status(host)).connectors.find(row => row.id === 'multica')!
+    await until(() => reads.inbox, count => count === (inboxKey === false ? 0 : 1), `the inbox sync of multicaInboxEnabled=${String(inboxKey)}`, 2_000)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    assert.deepEqual([card.enabled, reads.inbox, host.spawns], [true, inboxKey === false ? 0 : 1, []],
+      `multicaInboxEnabled=${String(inboxKey)}: the inbox syncs once unless the key is false`)
+    // Dispatch tracking is independent of the inbox: a dispatch in the turn of the owner still binds its session.
+    host.ctx.emit('tools/result', { ...bashExec(`multica issue create --title 演练 --assignee-id ${SQUAD} --output json`, 'session-owner'), agent: host.agents.get('session-owner') },
+      bashForegroundResult({ exitCode: 0, stdout: { text: JSON.stringify(receipt) } }))
+    await until(() => host.rows<SessionBinding>('bindings'), rows => rows.some(([, row]) => row.kind === 'issue'), 'the binding of the dispatch')
+  }
+})
 
 test('a dispatch in the turn of the owner binds the session, the issue is followed at once, and the outcome reaches the session once', { timeout: 20_000 }, async t => {
   const { state, client, receipt } = server()

@@ -15,10 +15,11 @@ if (base.split(anchor).length !== 2 || base.includes('activitySessionIds')) {
 }
 
 // Only a one-line local list right before the task relay line is recognised. Anything else
-// leaves the file as it is, and nothing of it is printed.
+// leaves the file as it is, and nothing of it is printed. The personal inbox of Multica has
+// no key in the defaults any more: it follows the connector unless a config says `false`.
 function localTemplate(current) {
   let template = base
-  for (const key of ['multicaEnabled', 'multicaInboxEnabled', 'gitlabEnabled']) {
+  for (const key of ['multicaEnabled', 'gitlabEnabled']) {
     if (current.split('\n').includes('        ' + key + ': true')) {
       template = template.replace('        ' + key + ': false', '        ' + key + ': true')
     }

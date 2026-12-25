@@ -18,9 +18,9 @@
         # 目标会话繁忙时的投递策略：follow-dsh=跟随 DSH 设置，steer=插话，wait-idle=等会话空闲，queue=排队
         busyDelivery: follow-dsh
         # 本机默认 Multica 个人账号，开启后跟踪已登记的派工。
+        # Multica 连接开启时默认同时接收个人新通知并交给会话模型；如需关闭，
+        # 在配置里显式写 multicaInboxEnabled: false（不写即跟随连接开关）。
         multicaEnabled: false
-        # 单独授权后持续接收个人新通知并交给会话模型。依赖 multicaEnabled。
-        multicaInboxEnabled: false
         # 本机默认 GitLab 个人账号（glab），开启后跟进个人待办、MR 冲突及合入主干流水线终态。
         gitlabEnabled: false
         jsonlSources: []

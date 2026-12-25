@@ -70,12 +70,10 @@ test('trial authorization is no longer an install mode; keys of an older build a
   assert.equal(run('--verify-defaults'), 0)
 })
 
-test('the local Multica choices and the activity sessions survive a rebuild and never reach a packed build', t => {
+test('the local Multica choice and the activity sessions survive a rebuild and never reach a packed build', t => {
   const { base, read, write, run } = fixture(t)
-  const privateConfig = base.replace('multicaEnabled: false', 'multicaEnabled: true')
-  const personal = privateConfig.replace('multicaInboxEnabled: false', 'multicaInboxEnabled: true')
-  assert.notEqual(personal, privateConfig)
-  for (const config of [privateConfig, personal, personal.replace(anchor, line + '\n' + anchor)]) {
+  const local = base.replace('multicaEnabled: false', 'multicaEnabled: true')
+  for (const config of [local, local.replace(anchor, line + '\n' + anchor)]) {
     write(config)
     assert.equal(run(), 0)
     assert.equal(read(), config)
@@ -83,4 +81,9 @@ test('the local Multica choices and the activity sessions survive a rebuild and 
     assert.equal(run('--defaults'), 0)
     assert.equal(read(), base)
   }
+  // The defaults ship no `multicaInboxEnabled` any more: a key of an older local build is dropped without being echoed.
+  const older = local.replace('        jsonlSources: []', '        multicaInboxEnabled: false\n        jsonlSources: []')
+  write(older)
+  assert.equal(run(), 0)
+  assert.equal(read(), local)
 })

@@ -56,6 +56,7 @@ export interface PluginConfig {
   connectionMode?: 'managed' | 'configured'
   dwsEnabled?: boolean
   multicaEnabled?: boolean
+  /** When the Multica connector is on, personal inbox notices are received unless this is explicitly `false`. */
   multicaInboxEnabled?: boolean
   gitlabEnabled?: boolean
   /**
@@ -93,7 +94,6 @@ export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
   connectionMode: 'managed',
   dwsEnabled: true,
   multicaEnabled: false,
-  multicaInboxEnabled: false,
   gitlabEnabled: false,
   fastModel: '',
   busyDelivery: 'follow-dsh',
@@ -118,7 +118,8 @@ export function createConfigSchema(s: Schemastery.Static = z): z<PluginConfig> {
     connectionMode: s.union([s.const('managed'), s.const('configured')]).default('managed'),
     dwsEnabled: s.boolean().default(true),
     multicaEnabled: s.boolean().default(false),
-    multicaInboxEnabled: s.boolean().default(false),
+    // No default: unset follows the connector, and only an explicit false turns the personal inbox off.
+    multicaInboxEnabled: s.boolean(),
     gitlabEnabled: s.boolean().default(false),
     fastModel: s.string().default(''),
     busyDelivery: s.union([s.const('follow-dsh'), s.const('steer'), s.const('wait-idle'), s.const('queue')]).default('follow-dsh'),
@@ -628,7 +629,7 @@ export function createVegaPlugin(dependencies: VegaPluginDependencies = {}): Veg
         // Seeds only: a channel is on before the owner used its card; the switch stored there wins over all of these.
         // The flag the settings kept for GitLab is still read, so an owner who turned it on there keeps the channel.
         enabled: { dingtalk: account !== undefined, gitlab: settings.gitlabEnabled === true, multica: config.multicaEnabled === true },
-        multicaInbox: config.multicaInboxEnabled === true,
+        multicaInbox: config.multicaInboxEnabled !== false,
         gitlabClient: dependencies.gitlabClient,
         multicaClient: dependencies.multicaClient,
         commandTimeoutMs: config.commandTimeoutMs,
