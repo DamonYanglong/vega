@@ -1,8 +1,0 @@
-#!/bin/sh
-# 只引导当前命令进入插件。真实 dws 由原 PATH 解析。
-for runtime in /opt/homebrew/bin/node /usr/local/bin/node node; do
-  if command -v "$runtime" >/dev/null 2>&1; then
-    exec "$runtime" "${0%/*}/../capture.js" dws "$@"
-  fi
-done
-exit 127
