@@ -16,10 +16,7 @@ import type { ConnectorCard } from './connectors.js'
 import type { HandoffLink } from './host.js'
 
 const id = z.string().min(1).max(1024).refine(s => s.trim() === s)
-const commandSchema = z.union([
-  z.strictObject({ action: z.enum(['pause', 'resume', 'close', 'ignore']), id }),
-  z.strictObject({ action: z.literal('deliver'), id, sessionId: id }),
-])
+const commandSchema = z.strictObject({ action: z.enum(['pause', 'resume', 'close']), id })
 const connectorId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
 /** Connector doctor panel: read-only by default; the owner may recheck one connector or turn it on/off. */
 const connectorsCommand = z.union([
@@ -121,26 +118,26 @@ export class VegaRemote extends TypertRemoteService {
     const request = parsed.data
     this.state.activityRpcSeen = true
     // The start handshake only checks the connection and the permission: it reads no session and no message.
-    if (request.mode === 'probe') return { ok: true, snapshot: { now: Date.now(), sessions: [], waiting: [], tasks: [], inbox: [] } }
+    if (request.mode === 'probe') return { ok: true, snapshot: { now: Date.now(), sessions: [], waiting: [], tasks: [] } }
     try {
       if (request.mode === 'connection') {
         const source = this.state.connection
         if (!source) return { ok: false, error: '钉钉连接尚未就绪。' }
         const connection = await source.request(request.command, signal)
-        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], inbox: [], sessions: [], connection } }
+        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], sessions: [], connection } }
       }
       if (request.mode === 'settings') {
         const settings = this.state.settings
         if (!settings) return { ok: false, error: '全局设置尚未就绪。' }
         const view = await settings.request(request.command, signal)
-        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], inbox: [], sessions: [], settings: view } }
+        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], sessions: [], settings: view } }
       }
       if (request.mode === 'connectors') {
         const catalog = this.state.connectors
         if (!catalog) return { ok: false, error: 'Connector status is not available yet.' }
         if (request.command && !catalog.cards().some(card => card.id === request.command!.id)) return { ok: false, error: 'Unknown connector.' }
         const connectors = request.command ? await catalog.apply(request.command) : catalog.cards()
-        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], inbox: [], sessions: [], connectors } }
+        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], sessions: [], connectors } }
       }
       if (request.mode === 'handoffs') {
         const rows = (await this.state.handoffs?.forSource(request.sessionId)) ?? []
@@ -150,7 +147,7 @@ export class VegaRemote extends TypertRemoteService {
           ...row,
           ...(archived.has(row.targetSessionId) ? { archived: true } : {}),
         }))
-        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], inbox: [], sessions: [], handoffs } }
+        return { ok: true, snapshot: { now: Date.now(), waiting: [], tasks: [], sessions: [], handoffs } }
       }
       if (request.mode === 'home') {
         this.state.resolvedChat = undefined
@@ -158,7 +155,7 @@ export class VegaRemote extends TypertRemoteService {
         if (!this.state.running || !this.state.views) return { ok: false, error: 'Vega 尚未就绪，请检查 vega_status。' }
         const dotSessionId = await this.state.views.dotSession()
         if (!dotSessionId && this.state.connection?.needsSetup) {
-          return { ok: true, snapshot: { now: Date.now(), needsSetup: true, sessions: [], waiting: [], tasks: [], inbox: [] } }
+          return { ok: true, snapshot: { now: Date.now(), needsSetup: true, sessions: [], waiting: [], tasks: [] } }
         }
         const registry = this.ctx.get('workspaceRegistry') as DotHostServices['workspaceRegistry']
         if (!dotSessionId || registry?.archivedSessionIds?.includes(dotSessionId)) {
@@ -171,7 +168,7 @@ export class VegaRemote extends TypertRemoteService {
         return { ok: true, snapshot: { now: Date.now(), dotSessionId, decisionCount: (await this.state.views.taskCounts()).decision ?? 0,
           ...(sidebar ? { sidebar } : {}),
           ...(this.state.connection?.needsSetup ? { needsSetup: true } : {}),
-          sessions: [], waiting: [], tasks: [], inbox: [] } }
+          sessions: [], waiting: [], tasks: [] } }
       }
       let scene: Pick<NonNullable<PluginState['views']>, 'activity' | 'act'>
       let sessions: Target[]

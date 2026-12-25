@@ -330,8 +330,7 @@ export async function waitingRows(store: HostStore, now: number): Promise<WaitRo
 
 /** Pause, resume or close a wait. Returns `false` when the row does not exist or is already closed. */
 export async function changeWaiting(store: HostStore, command: ActivityAction, now: number): Promise<boolean> {
-  const state = command.action === 'pause' ? 'paused' : command.action === 'resume' ? 'open' : command.action === 'close' ? 'closed' : undefined
-  if (state === undefined) return false
+  const state = command.action === 'pause' ? 'paused' : command.action === 'resume' ? 'open' : 'closed'
   const current = (await listBindings(store.bindings, { states: ['open', 'paused', 'closed'] }, now)).find(binding => binding.id === command.id)
   if (!current || !WAITING_KINDS.has(current.kind) || current.state === 'closed') return false
   return (await setBindingState(store.bindings, command.id, state)) !== undefined
@@ -348,10 +347,10 @@ function drawerTask(task: Task): DrawerTask {
   return row
 }
 
-/** The snapshot of the activity panel: the tasks of the Vega conversation and every open wait. Unmatched events go to the main session, so there is no inbox to triage. */
+/** The snapshot of the activity panel: the tasks of the Vega conversation and every open wait. */
 export async function activitySnapshot(store: HostStore, now: number, dotSessionId: string | undefined): Promise<ActivitySnapshot> {
   const waiting = await waitingRows(store, now)
   const tasks = dotSessionId ? (await visibleTasks(store.tasks, dotSessionId, now)).map(drawerTask) : []
-  return { now, ...(dotSessionId ? { dotSessionId } : {}), waiting, tasks, inbox: [] }
+  return { now, ...(dotSessionId ? { dotSessionId } : {}), waiting, tasks }
 }
 

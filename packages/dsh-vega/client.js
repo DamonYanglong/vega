@@ -25,16 +25,10 @@ window.__ModuleLoader__.load({
         paused: '已暂停', pause: '暂停', resume: '恢复', close: '解除', cancel: '取消', confirmClose: '确认解除',
         pauseHint: '仅暂停这条等待的自动匹配，不延长有效期。新消息仍可能进入待处理。',
         closeHint: '解除后，这条等待不再自动匹配新消息，且不能恢复。原会话会保留。',
-        ambiguous: '多个候选会话', unmatched: '未关联', choose: '选择会话', ignore: '忽略',
-        confirmIgnore: '确认忽略', ignoreHint: '忽略后，Vega 将停止分流这条消息，且无法撤销。不会删除来源中的原消息。',
-        candidates: '仅可选择仍可用的候选会话', allSessions: '选择接收这条消息的会话', search: '搜索会话标题或 ID',
-        noMatch: '没有匹配的会话', noTarget: '暂无可投递的会话，可刷新后重试或忽略消息。',
-        deliverHint: '将消息交给以下会话。通常会唤醒它；等待你决定时只补充上下文。', deliver: '确认投递',
-        simulateHint: '将模拟向以下会话投递这条消息：', simulate: '确认模拟投递',
+        noTarget: '暂时无法打开这个会话，请刷新后重试。',
         loading: '正在读取活动…', working: '正在处理…', unavailable: '无法连接 Vega，请稍后刷新。',
         uncertain: '未能确认操作结果，请先刷新核对状态。', retry: '重新加载', dismiss: '关闭提示',
         'done.pause': '已暂停自动匹配，有效期不变。', 'done.resume': '已恢复自动匹配。', 'done.close': '已解除等待。',
-        'done.ignore': '已忽略消息。', 'done.deliver': '已提交到目标会话，不代表任务已完成。', simulated: '已模拟投递，未唤醒真实会话。',
       },
       en: {
         name: 'Vega', title: 'Activity', avatar: 'Vega activity', opening: 'Opening Vega chat…',
@@ -55,16 +49,10 @@ window.__ModuleLoader__.load({
         paused: 'Paused', pause: 'Pause', resume: 'Resume', close: 'End follow-up', cancel: 'Cancel', confirmClose: 'Confirm end',
         pauseHint: 'Pauses automatic matching for this item until it expires. Replies may still appear under Needs review.',
         closeHint: 'This follow-up will stop matching replies and cannot be restored. The original session stays available.',
-        ambiguous: 'Multiple matches', unmatched: 'Unassigned', choose: 'Choose session', ignore: 'Ignore',
-        confirmIgnore: 'Confirm ignore', ignoreHint: 'Vega will stop routing this message. This cannot be undone. The original message will stay at its source.',
-        candidates: 'Only available matching sessions are listed', allSessions: 'Choose a session for this message', search: 'Search by session title or ID',
-        noMatch: 'No matching sessions', noTarget: 'No sessions available. Refresh to try again or ignore this message.',
-        deliverHint: 'Deliver to this session. It will wake unless it needs your decision.', deliver: 'Confirm delivery',
-        simulateHint: 'Simulate delivery to the following session:', simulate: 'Confirm simulation',
+        noTarget: 'This session cannot be opened right now. Refresh and try again.',
         loading: 'Loading activity…', working: 'Working…', unavailable: 'Vega is unavailable. Refresh to try again.',
         uncertain: 'Could not verify the outcome. Refresh to check the current state first.', retry: 'Reload', dismiss: 'Dismiss',
         'done.pause': 'Matching paused. Expiration unchanged.', 'done.resume': 'Matching resumed.', 'done.close': 'Follow-up ended.',
-        'done.ignore': 'Message ignored.', 'done.deliver': 'Submitted to the session. The task may still be running.', simulated: 'Delivery simulated. No real session was woken.',
       },
     }
 
@@ -154,11 +142,11 @@ window.__ModuleLoader__.load({
         preview !== text && button(t(expanded ? 'less' : 'expand'), () => setExpanded(!expanded), false, 'vg-quiet', { 'aria-expanded': expanded }))
     }
 
-    function Confirm({ ui: { t, locked, act }, action, id, cancel }) {
+    function Confirm({ ui: { t, locked, act }, id, cancel }) {
       return h('div', { className: 'vg-box', onKeyDown: e => { if (e.key === 'Escape') cancel() } },
-        h('p', { role: 'status' }, t(action === 'ignore' ? 'ignoreHint' : 'closeHint')),
+        h('p', { role: 'status' }, t('closeHint')),
         h('div', { className: 'vg-flex' }, button(t('cancel'), cancel, false, '', { autoFocus: true }),
-          button(t(action === 'ignore' ? 'confirmIgnore' : 'confirmClose'), () => act({ action, id }), locked, 'vg-danger')))
+          button(t('confirmClose'), () => act({ action: 'close', id }), locked, 'vg-danger')))
     }
 
     const customSource = item => !!item.source && item.source !== 'dingtalk'
@@ -203,50 +191,13 @@ window.__ModuleLoader__.load({
         item.lastReply && h(Preview, { t, text: item.lastReply }),
         h('div', { className: 'vg-meta' }, t('origin'), ' · ', h('bdi', { title: item.sessionId }, names.get(item.sessionId) || item.sessionId)),
         !expired && item.paused && h('p', { className: 'vg-meta' }, t('pauseHint')),
-        confirm ? h(Confirm, { ui, action: 'close', id: item.id, cancel: () => setConfirm(false) })
+        confirm ? h(Confirm, { ui, id: item.id, cancel: () => setConfirm(false) })
           : h('div', { className: 'vg-flex' }, jump(item.sessionId),
             !expired && button(t(action), () => act({ action, id: item.id }), locked, '', { title: item.paused ? undefined : t('pauseHint') }),
             button(t('close'), () => setConfirm(true), locked, 'vg-quiet')))
     }
 
     /* VEGA_CLIENT_MODULES */
-    function Picker({ item, ui: { t, snapshot, act, locked, demo }, cancel }) {
-      const [query, setQuery] = useState('')
-      const [selected, select] = useState('')
-      const group = React.useId()
-      const allowed = item.kind === 'ambiguous' ? new Set(item.sessionIds) : null
-      const available = snapshot.sessions.filter(s => !allowed || allowed.has(s.id))
-      const term = query.trim().toLowerCase()
-      const choices = available.filter(s => `${s.title} ${s.id}`.toLowerCase().includes(term))
-      // 快照刷新后重新从可见交集取目标；绝不默认选择第一个会话。
-      const target = choices.find(s => s.id === selected)
-      return h('div', { className: 'vg-box', onKeyDown: e => { if (e.key === 'Escape') cancel() } },
-        h('label', { htmlFor: group }, t(allowed ? 'candidates' : 'allSessions')),
-        !!available.length && h('input', { id: group, autoFocus: true, type: 'search', className: 'vg-search', placeholder: t('search'), value: query,
-          onChange: e => { setQuery(e.target.value); select('') } }),
-        choices.length ? h('div', { className: 'vg-options' }, choices.map(s => h('label', { key: s.id, className: 'vg-option' },
-          h('input', { type: 'radio', name: group, checked: s.id === selected, disabled: locked, onChange: () => select(s.id) }),
-          h('span', null, h('bdi', null, s.title || t('unnamed')), h('small', { dir: 'ltr' }, s.id)))))
-          : h('p', { className: 'vg-meta' }, t(available.length ? 'noMatch' : 'noTarget')),
-        target && h('div', { role: 'status' }, t(demo ? 'simulateHint' : 'deliverHint'), ' ', h('strong', null, h('bdi', null, target.title || t('unnamed'))),
-          h('div', { className: 'vg-meta', dir: 'ltr' }, target.id)),
-        h('div', { className: 'vg-flex' }, button(t('cancel'), cancel),
-          target && button(t(demo ? 'simulate' : 'deliver'), () => act({ action: 'deliver', id: item.id, sessionId: target.id }), locked, 'vg-primary')))
-    }
-
-    function Inbox({ item, ui }) {
-      const { t, clock, locked } = ui
-      const [step, setStep] = useState(null)
-      const cancel = () => setStep(null)
-      return h('article', { className: 'vg-row' },
-        h('div', { className: 'vg-flex' }, pill(sourceName(item, t)), h('h3', { dir: 'auto' }, item.sender), pill(t(item.kind)), h('span', { className: 'vg-meta' }, clock(item.sentAt))),
-        h(Preview, { t, text: item.text }),
-        step === 'choose' && h(Picker, { ui, item, cancel }),
-        step === 'ignore' && h(Confirm, { ui, action: 'ignore', id: item.id, cancel }),
-        !step && h('div', { className: 'vg-flex' }, button(t('choose'), () => setStep('choose'), locked),
-          button(t('ignore'), () => setStep('ignore'), locked, 'vg-quiet')))
-    }
-
     // mode 只由页面实例确定，不从事件或数据推断；reset 不携带操作。
     async function request(ctx, input, signal) {
       const connection = ctx.get('connection')
@@ -294,9 +245,9 @@ window.__ModuleLoader__.load({
             return
           }
           if (!result.snapshot || !Number.isFinite(result.snapshot.now) ||
-            !['waiting', 'tasks', 'inbox', 'sessions'].every(key => Array.isArray(result.snapshot[key]))) throw new Error('invalid snapshot')
+            !['waiting', 'tasks', 'sessions'].every(key => Array.isArray(result.snapshot[key]))) throw new Error('invalid snapshot')
           setSnapshot(result.snapshot)
-          if (command) setNotice(demo && command.action === 'deliver' ? 'simulated' : `done.${command.action}`)
+          if (command) setNotice(`done.${command.action}`)
         } catch {
           if (!controller.signal.aborted) setError(t(command ? 'uncertain' : 'unavailable'))
         } finally {

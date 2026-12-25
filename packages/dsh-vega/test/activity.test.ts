@@ -23,7 +23,7 @@ import { createVegaPlugin, DEFAULT_PLUGIN_CONFIG, type HostStatus, type PluginCo
 import { listTargets, sidebarFor, type Target } from '../src/activity.js'
 import type { SettingsView } from '../src/settings.js'
 import type { WaitRow } from '../src/host.js'
-import { bashExec, bashForegroundResult, fakeHost, ownerTurn, textOf, type FakeHost, type FakeHostAgent } from './helpers.js'
+import { bashExec, bashForegroundResult, fakeHost, ownerTurn, textOf, FakeStorageDomain, type FakeHost, type FakeHostAgent } from './helpers.js'
 
 const MINUTE = 60_000
 const STALE = { ok: false, error: '这条记录已处理或已过期，请刷新。' }
@@ -133,6 +133,7 @@ test('only the owner may call the panel, and a malformed request is refused befo
     { mode: 'briefingSeen', sessionId: 'session-owner' }, { mode: 'briefingSeen', sessionId: 'session-owner', id: '0'.repeat(24), anchorSeq: -1 },
     { mode: 'observation' }, { mode: 'observation', reveal: false },
     { mode: 'demo', command: { action: 'demoDecision', id: 'demo-review' } }, { mode: 'demo', command: { action: 'pause', id: 'x', extra: 1 } },
+    { mode: 'demo', command: { action: 'deliver', id: 'demo-review', sessionId: 'demo-report' } }, { mode: 'live', command: { action: 'ignore', id: 'bind-1' } },
     { mode: 'settings', command: { action: 'save', revision: 'r', fastModel: 'has space' } },
   ]
   for (const input of malformed) assert.deepEqual(await host.call<Reply>(input), INVALID, JSON.stringify(input))
@@ -146,7 +147,7 @@ test('the start handshake checks the permission only: it reads no session and re
   const reads = host.directoryReads
   const probe = open(await host.call<Reply>({ mode: 'probe' }))
   assert.equal(Number.isSafeInteger(probe.now), true)
-  assert.deepEqual([probe.sessions, probe.waiting, probe.tasks, probe.inbox, probe.dotSessionId, Object.keys(probe).sort()], [[], [], [], [], undefined, ['inbox', 'now', 'sessions', 'tasks', 'waiting']])
+  assert.deepEqual([probe.sessions, probe.waiting, probe.tasks, probe.dotSessionId, Object.keys(probe).sort()], [[], [], [], undefined, ['now', 'sessions', 'tasks', 'waiting']])
   assert.equal(host.directoryReads, reads)
   const after = await statusOf(host)
   assert.deepEqual([after.activityMounted, after.activityRpcSeen], [true, true])
@@ -193,8 +194,8 @@ test('home resolves the Vega conversation for the owner: the tasks of the conver
   const { host, dotId } = await panel(t)
   const home = () => host.call<Reply<{ dotSessionId: string; decisionCount: number; needsSetup?: boolean; sidebar: { taskIds: string[]; extraIds: string[]; workspaceId?: string } }>>({ mode: 'home' })
   const first = open(await home())
-  assert.deepEqual([first.dotSessionId, first.decisionCount, first.sidebar, first.sessions, first.waiting, first.tasks, first.inbox, first.needsSetup],
-    [dotId, 0, { taskIds: [], extraIds: [] }, [], [], [], [], undefined])
+  assert.deepEqual([first.dotSessionId, first.decisionCount, first.sidebar, first.sessions, first.waiting, first.tasks, first.needsSetup],
+    [dotId, 0, { taskIds: [], extraIds: [] }, [], [], [], undefined])
   assert.equal((await statusOf(host)).chatEntryResolved, true, 'the status tool tells that the chat entry already resolved the conversation')
 
   // Every task of the conversation is navigable, also past a hundred of them; a task that waits for a decision is counted.
@@ -272,12 +273,12 @@ test('the live drawer lists the visible sessions with their open waits and tasks
   host.archived.push('session-archived')
   const { dotId } = await panel(t, { host, dependencies: { connectors: [probeConnector(), tracker()] } })
   type Live = Reply<{ sessions: Target[]; waiting: WaitRow[]; tasks: Task[] }>
-  const live = (command?: { action: 'pause' | 'resume' | 'close' | 'ignore' | 'deliver'; id: string; sessionId?: string }) => host.call<Live>({ mode: 'live', ...(command ? { command } : {}) })
+  const live = (command?: { action: 'pause' | 'resume' | 'close'; id: string }) => host.call<Live>({ mode: 'live', ...(command ? { command } : {}) })
   const reads = host.directoryReads
   const empty = open(await live())
   // The directory without blank, archived, subagent, side and migration-required rows; a session without a title is shown by its id.
   assert.deepEqual(empty.sessions, [{ id: 'session-owner', title: '结账页折扣计算' }, { id: 'session-plain', title: 'session-plain' }, { id: dotId, title: DOT_TITLE }])
-  assert.deepEqual([empty.waiting, empty.tasks, empty.inbox, empty.dotSessionId], [[], [], [], dotId])
+  assert.deepEqual([empty.waiting, empty.tasks, empty.dotSessionId], [[], [], dotId])
   assert.equal(host.directoryReads, reads + 1, 'the live view is the only one that lists the directory')
 
   // Two waits: a message the session sent (bound by its connector) and an answer it expects. A tracked object is not a wait.
@@ -313,9 +314,6 @@ test('the live drawer lists the visible sessions with their open waits and tasks
   assert.equal(host.rows<SessionBinding>('bindings').find(([key]) => key === `bind:${sent.id}`)![1].state, 'closed')
   assert.deepEqual(await live({ action: 'close', id: sent.id }), STALE)
   assert.deepEqual(await live({ action: 'pause', id: 'bind-unknown' }), STALE)
-  // Unmatched events go to the main session: there is no inbox to deliver or ignore by hand.
-  assert.deepEqual(await live({ action: 'deliver', id: sent.id, sessionId: 'session-plain' }), STALE)
-  assert.deepEqual(await live({ action: 'ignore', id: sent.id }), STALE)
   assert.deepEqual(await host.call<Live>({ mode: 'live', command: { action: 'pause', id: sent.id } }, 'guest'), NOT_OWNER)
 
   // A task the conversation delegated is listed with its state; its instruction is not in the drawer.
@@ -342,7 +340,6 @@ test('the practice scene is fictional and separate: reset restores the sample, a
     ['demo-launch', '测试同事甲', '灰度发布窗口', false, 0], ['demo-review', '测试同事甲', '移动端验收结论', false, 1],
   ].sort())
   assert.ok(sample.waiting.every(row => /^bind-[0-9a-f-]{36}$/.test(row.id)), 'a wait is shown by the id the kernel gave its row')
-  assert.deepEqual(sample.inbox, [])
   const idOf = (rows: WaitRow[], sessionId: string) => rows.find(row => row.sessionId === sessionId)!.id
 
   const paused = open(await host.call<Drawer>({ mode: 'demo', command: { action: 'pause', id: idOf(sample.waiting, 'demo-review') } }))
@@ -353,7 +350,6 @@ test('the practice scene is fictional and separate: reset restores the sample, a
   assert.equal(decided.tasks[0]!.lastText, '已整理 10% 灰度清单：核对准入条件、观察错误率、确认回滚负责人。未执行发布。')
   assert.deepEqual(shape(decided.waiting), [['demo-review', '测试同事甲', '移动端验收结论', true, 1]])
   assert.deepEqual(await host.call<Reply>({ mode: 'demo', command: { action: 'demoDecision', id: 'demo-launch' } }), STALE)
-  assert.deepEqual(await host.call<Reply>({ mode: 'demo', command: { action: 'deliver', id: idOf(sample.waiting, 'demo-review'), sessionId: 'demo-report' } }), STALE)
   assert.deepEqual(await host.call<Reply>({ mode: 'live', command: { action: 'demoDecision', id: 'demo-launch' } }), INVALID)
   assert.deepEqual(open(await host.call<Drawer>({ mode: 'reset' })).tasks.map(task => task.state), ['decision', 'waiting', 'completed'], 'reset restores the sample')
 
@@ -391,16 +387,18 @@ test('the handoff card of a session lists what its turns handed over, and marks 
 
 test('the settings and the connection are read and changed through the panel; a stale revision and an unknown model are refused', async t => {
   const { host } = await panel(t)
-  type SettingsSave = { action: 'save'; revision: string; fastModel: string; busyDelivery?: 'follow-dsh' | 'steer' | 'wait-idle' | 'queue'; gitlabEnabled?: boolean }
+  type SettingsSave = { action: 'save'; revision: string; fastModel: string; busyDelivery?: 'follow-dsh' | 'steer' | 'wait-idle' | 'queue' }
   const settings = (command?: SettingsSave) =>
     host.call<Reply<{ settings: SettingsView }>>({ mode: 'settings', ...(command ? { command } : {}) })
   const initial = open(await settings()).settings
-  assert.deepEqual([initial.revision, initial.fastModel, initial.busyDelivery, initial.gitlabEnabled, initial.availableModels.map(model => model.value), initial.primaryModel],
-    ['first', '', 'follow-dsh', false, ['fake:primary'], 'Fake provider / primary'])
-  const saved = open(await settings({ action: 'save', revision: 'first', fastModel: 'fake:primary', busyDelivery: 'steer', gitlabEnabled: true })).settings
-  assert.deepEqual([saved.fastModel, saved.busyDelivery, saved.gitlabEnabled, saved.revision.length], ['fake:primary', 'steer', true, 36])
+  assert.deepEqual(['gitlabEnabled' in initial, initial.revision, initial.fastModel, initial.busyDelivery, initial.availableModels.map(model => model.value), initial.primaryModel],
+    [false, 'first', '', 'follow-dsh', ['fake:primary'], 'Fake provider / primary'])
+  const saved = open(await settings({ action: 'save', revision: 'first', fastModel: 'fake:primary', busyDelivery: 'steer' })).settings
+  assert.deepEqual([saved.fastModel, saved.busyDelivery, saved.revision.length], ['fake:primary', 'steer', 36])
   assert.deepEqual(await settings({ action: 'save', revision: 'first', fastModel: 'fake:primary' }), STALE)
   assert.deepEqual(await settings({ action: 'save', revision: saved.revision, fastModel: 'no-such-model' }), INVALID)
+  assert.deepEqual(await host.call<Reply>({ mode: 'settings', command: { action: 'save', revision: saved.revision, fastModel: 'fake:primary', gitlabEnabled: true } }), INVALID,
+    'the save command carries no connector switch any more')
   assert.deepEqual(await host.call<Reply>({ mode: 'settings' }, 'guest'), NOT_OWNER)
   assert.deepEqual(host.rows<{ value: string }>('meta').filter(([key]) => key === 'vega-settings:v1').map(([, row]) => JSON.parse(row.value).busyDelivery), ['steer'])
 
@@ -425,16 +423,35 @@ test('the card is the one switch of a connector: a saved setting does not open o
     open(await host.call<Reply<{ connectors: ConnectorCard[] }>>({ mode: 'connectors', ...(command ? { command } : {}) })).connectors.map(card => [card.id, card.enabled, card.switchable])
   const before = [['dingtalk', false, false], ['gitlab', false, true], ['multica', false, true]]
   assert.deepEqual(await cards(), before, 'the DingTalk account is bound in the connection panel; the other two cards carry the switch')
-  // The flag the settings kept for GitLab is still saved; it does not reach a connector any more.
+  // Saving settings never switches a connector: the form has no connector switch any more, and the cards do not move.
   const current = open(await host.call<Reply<{ settings: SettingsView }>>({ mode: 'settings' })).settings
-  const saved = open(await host.call<Reply<{ settings: SettingsView }>>({ mode: 'settings', command: { action: 'save', revision: current.revision, fastModel: '', gitlabEnabled: true } }))
-  assert.equal(saved.settings.gitlabEnabled, true)
+  const saved = open(await host.call<Reply<{ settings: SettingsView }>>({ mode: 'settings', command: { action: 'save', revision: current.revision, fastModel: '', busyDelivery: 'steer' } }))
+  assert.equal(saved.settings.busyDelivery, 'steer')
   assert.deepEqual([read, await cards()], [[], before])
   assert.equal((await host.call<Reply>({ mode: 'connectors', command: { action: 'toggle', id: 'dingtalk', enabled: true } })).ok, false)
   const on = await cards({ action: 'toggle', id: 'multica', enabled: true })
   assert.deepEqual([read, on.find(([id]) => id === 'multica')], [['multica'], ['multica', true, true]])
   const off = await cards({ action: 'toggle', id: 'multica', enabled: false })
   assert.deepEqual([read, off.find(([id]) => id === 'multica')], [['multica'], ['multica', false, true]])
+})
+
+test('a GitLab flag an older build saved still seeds the connector after a restart, and no path writes one any more', async t => {
+  const storage = new FakeStorageDomain()
+  const warm = fakeHost({ storage, gateway: true, sessions: [{ id: 'session-reader', title: '阅读状态' }] })
+  await panel(t, { host: warm })
+  await warm.dispose()
+  const meta = storage.opened[0]!.table('meta')
+  await meta.put('vega-settings:v1', { value: JSON.stringify({ revision: 'r-1', fastModel: '', busyDelivery: 'follow-dsh', gitlabEnabled: true }) })
+  const read: string[] = []
+  const again = fakeHost({ storage, gateway: true, sessions: [{ id: 'session-reader-2', title: '阅读状态' }] })
+  const { host } = await panel(t, {
+    host: again,
+    dependencies: { gitlabClient: async () => { read.push('glab'); throw new Error('MUST_NOT_BE_CALLED') } },
+  })
+  const cards = open(await host.call<Reply<{ connectors: ConnectorCard[] }>>({ mode: 'connectors' })).connectors
+  assert.deepEqual(cards.filter(card => card.id === 'gitlab').map(card => [card.id, card.enabled]), [['gitlab', true]],
+    'the flag an older build saved is still the initial state of the GitLab card')
+  assert.deepEqual(read, ['glab'], 'the enabled channel builds its client before the owner used its card')
 })
 
 test('the targets of a delivery are the visible directory of the host: listing wakes no session', async () => {

@@ -245,16 +245,12 @@ export interface ActivitySnapshot {
     paused: boolean; replyCount: number; lastReplyAt?: number; lastReply?: string
   }>
   tasks: Array<Pick<Task, 'id' | 'title' | 'state' | 'createdAt' | 'updatedAt' | 'timeline' | 'settledAt' | 'lastText'>>
-  inbox: Array<{
-    id: string; source?: string; kind: 'ambiguous' | 'unmatched'; sender: string; text: string; sentAt: number; sessionIds: string[]
-  }>
 }
 
-/** A command on a wait. Only `deliver` takes a session, and the host validates access to it. */
+/** A command on a wait: pause, resume or close it. */
 export interface ActivityAction {
-  action: 'pause' | 'resume' | 'close' | 'ignore' | 'deliver'
+  action: 'pause' | 'resume' | 'close'
   id: string
-  sessionId?: string
 }
 
 /** Input when opening a task: after creating the session, the host hands its id to the journal for registration. */

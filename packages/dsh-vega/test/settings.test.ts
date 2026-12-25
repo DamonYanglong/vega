@@ -31,7 +31,7 @@ test('全局设置独立于钉钉：支持后台模型与繁忙投递策略热�
   const { meta, table } = memoryMeta({
     'fast-model:v1': JSON.stringify({ revision: 'legacy-rev', fastModel: 'demo-provider:thudm/glm-5.3-flashx' }),
   })
-  const applied: Array<{ fastModel: string; busyDelivery: BusyDeliveryMode; gitlabEnabled: boolean }> = []
+  const applied: Array<{ fastModel: string; busyDelivery: BusyDeliveryMode }> = []
   const make = () => new VegaSettings({
     meta,
     defaults: { fastModel: '', busyDelivery: 'follow-dsh', gitlabEnabled: false },
@@ -52,30 +52,28 @@ test('全局设置独立于钉钉：支持后台模型与繁忙投递策略热�
   assert.equal(s1.fastModel, 'demo-provider:thudm/glm-5.3-flashx')
   assert.equal(s1.busyDelivery, 'follow-dsh')
   assert.equal(s1.gitlabEnabled, false)
-  assert.deepEqual(applied.at(-1), { fastModel: 'demo-provider:thudm/glm-5.3-flashx', busyDelivery: 'follow-dsh', gitlabEnabled: false })
+  assert.deepEqual(applied.at(-1), { fastModel: 'demo-provider:thudm/glm-5.3-flashx', busyDelivery: 'follow-dsh' })
 
   const v1 = await s1.request()
   assert.equal(v1.fastModel, 'demo-provider:thudm/glm-5.3-flashx')
   assert.equal(v1.busyDelivery, 'follow-dsh')
-  assert.equal(v1.gitlabEnabled, false)
   assert.equal(v1.autoResolvedModel, 'zai-coding-cn / GLM-5.3-Flash')
   assert.equal(v1.availableModels.length, 3)
 
-  // 2) 保存新模型、繁忙投递策略与 GitLab 开关：即时回调热生效，写入独立键 vega-settings:v1
+  // 2) 保存新模型与繁忙投递策略：即时回调热生效，写入独立键 vega-settings:v1
   const v2 = await s1.request({
     action: 'save',
     revision: v1.revision,
     fastModel: '',
     busyDelivery: 'wait-idle',
-    gitlabEnabled: true,
   })
   assert.equal(v2.fastModel, '')
   assert.equal(v2.busyDelivery, 'wait-idle')
-  assert.equal(v2.gitlabEnabled, true)
-  assert.deepEqual(applied.at(-1), { fastModel: '', busyDelivery: 'wait-idle', gitlabEnabled: true })
+  assert.deepEqual(applied.at(-1), { fastModel: '', busyDelivery: 'wait-idle' })
   assert.ok(table.has('vega-settings:v1'))
+  assert.equal(JSON.parse(table.get('vega-settings:v1')!.value).gitlabEnabled, undefined, 'nothing saved a GitLab flag, so none is written')
 
-  // 3) 拒绝过期 revision 与未在宿主配置的任意模型名
+  // 3) 拒绝过期 revision 与未在宿主配置的任意模型名；保存参数不再携带连接器开关
   await assert.rejects(
     s1.request({ action: 'save', revision: v1.revision, fastModel: 'off', busyDelivery: 'steer' }),
     /STALE/
@@ -84,16 +82,16 @@ test('全局设置独立于钉钉：支持后台模型与繁忙投递策略热�
     s1.request({ action: 'save', revision: v2.revision, fastModel: 'evil:unconfigured', busyDelivery: 'steer' }),
     /INVALID/
   )
-  assert.equal(settingsCommand.safeParse({ action: 'save', revision: 'r1', fastModel: 'bad model' }).success, false)
+  assert.equal(settingsCommand.safeParse({ action: 'save', revision: 'r1', fastModel: 'off', gitlabEnabled: true }).success, false)
 
   // 4) 重启后完整恢复
   const s2 = make()
   await s2.init()
   assert.equal(s2.fastModel, '')
   assert.equal(s2.busyDelivery, 'wait-idle')
-  assert.equal(s2.gitlabEnabled, true)
+  assert.equal(s2.gitlabEnabled, false)
 
-  // 5) 异步 onChange（例如热切换 GitLab 连接器并完成预检）在 save 返回前等待完成
+  // 5) 异步 onChange（例如连接器卡片完成预检）在 save 返回前等待完成
   let finishedToggle = false
   const s3 = new VegaSettings({
     meta,
@@ -107,8 +105,32 @@ test('全局设置独立于钉钉：支持后台模型与繁忙投递策略热�
   await s3.init()
   const cur = await s3.request()
   finishedToggle = false
-  await s3.request({ action: 'save', revision: cur.revision, fastModel: '', gitlabEnabled: false })
+  await s3.request({ action: 'save', revision: cur.revision, fastModel: '' })
   assert.equal(finishedToggle, true, 'save should await async onChange so connector cards read fresh state immediately')
+})
+
+test('旧构建保存在存储里的 GitLab 标记原样保留：保存其他设置不改写它，重启后仍是连接器的初始状态', async () => {
+  const { meta, table } = memoryMeta({
+    'vega-settings:v1': JSON.stringify({ revision: 'r-9', fastModel: '', busyDelivery: 'follow-dsh', gitlabEnabled: true }),
+  })
+  const make = () => new VegaSettings({
+    meta,
+    defaults: { fastModel: '', busyDelivery: 'follow-dsh', gitlabEnabled: false },
+    async listModels() { return { availableModels: catalog } },
+    onChange() {},
+  })
+  const s1 = make()
+  await s1.init()
+  assert.equal(s1.gitlabEnabled, true, 'the flag an older settings page saved is still the seed')
+  const current = await s1.request()
+  const view = await s1.request({ action: 'save', revision: current.revision, fastModel: 'zai-coding-cn:glm-5.4', busyDelivery: 'steer' })
+  assert.equal('gitlabEnabled' in view, false, 'the view no longer exposes the flag')
+  assert.equal(s1.gitlabEnabled, true, 'saving other settings keeps the flag as it is')
+  assert.deepEqual(JSON.parse(table.get('vega-settings:v1')!.value),
+    { revision: view.revision, fastModel: 'zai-coding-cn:glm-5.4', busyDelivery: 'steer', gitlabEnabled: true })
+  const s2 = make()
+  await s2.init()
+  assert.equal(s2.gitlabEnabled, true, 'the flag survives the restart')
 })
 
 test('活动抽屉顶栏提供独立「设置」入口，钉钉连接页不再混入模型设置，中英文全局设置面板可交互保存', async () => {
@@ -143,7 +165,6 @@ test('活动抽屉顶栏提供独立「设置」入口，钉钉连接页不再�
       revision: 'rev-1',
       fastModel: '',
       busyDelivery: 'follow-dsh',
-      gitlabEnabled: false,
       primaryProvider: 'zai-coding-cn',
       primaryModel: 'zai-coding-cn / GLM-5.4',
       autoResolvedModel: 'zai-coding-cn / GLM-5.3-Flash',

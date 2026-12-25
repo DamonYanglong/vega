@@ -1,7 +1,7 @@
 // 对话抽屉正文。构建时与通用控件置于同一个 Client factory，数据与操作均由外层提供。
 Object.assign(dict.zh, {
   flowConversations: '相关会话', flowEmpty: '还没有活动。把目标告诉 Vega，它跟进的任务和回信会出现在这里。',
-  flowBack: '返回活动', flowDecisions: '有 {count} 项等你决定', flowSuggestions: '待确认的消息',
+  flowBack: '返回活动', flowDecisions: '有 {count} 项等你决定',
   flowDraft: '在对话里回复', flowDraftHint: '只会预填任务引用。请用一行回复（最多 1,000 字符），确认后自行发送。',
   flowSimulate: '模拟回复：按 10% 整理', 'done.demoDecision': '已模拟回复，未执行实际发布。',
   flowResult: '成果', flowUpdate: '最新进展', flowWaits: '跟进事项', flowHistory: '时间线',
@@ -13,7 +13,7 @@ Object.assign(dict.zh, {
 })
 Object.assign(dict.en, {
   flowConversations: 'Related conversations', flowEmpty: 'No activity yet. Tell Vega your goal to start tracking tasks and replies here.',
-  flowBack: 'Back to activity', flowDecisions: 'Awaiting your decision: {count}', flowSuggestions: 'Messages to review',
+  flowBack: 'Back to activity', flowDecisions: 'Awaiting your decision: {count}',
   flowDraft: 'Reply in Vega chat', flowDraftHint: 'Only the task reference is prefilled. Add one line of up to 1,000 characters and send it yourself.',
   flowSimulate: 'Simulate reply: use 10%', 'done.demoDecision': 'Reply simulated. Nothing was deployed.',
   flowResult: 'Result', flowUpdate: 'Latest update', flowWaits: 'Follow-ups', flowHistory: 'Timeline',
@@ -149,7 +149,6 @@ function Flow({ ui }) {
   const links = activityLinks(ui, ui.extras)
   const [selected, select] = useState(null)
   const [limit, setLimit] = useState(8)
-  const [expanded, expand] = useState(false)
   const current = items.find(row => row.id === selected)
   const decisions = items.filter(row => row.state === 'decision')
   const backRef = useRef(null)
@@ -185,7 +184,7 @@ function Flow({ ui }) {
     h('div', { hidden: !!current },
       decisions.length > 0 && h('button', { type: 'button', className: 'vg-flow-call', onClick: e => show(decisions[0].id, e) },
         t('flowDecisions', { count: decisions.length }), arrow),
-      !items.length && !links.length && !snapshot.inbox.length && h('p', { className: 'vg-empty' }, t('flowEmpty')),
+      !items.length && !links.length && h('p', { className: 'vg-empty' }, t('flowEmpty')),
       items.slice(0, limit).map(row => h('button', { type: 'button', key: row.id, className: 'vg-flow-row', onClick: e => show(row.id, e) },
         h('span', { className: 'vg-flow-content' }, h('span', { className: 'vg-flow-title', dir: 'auto' }, row.title),
           row.summary && row.summary !== row.title && h('span', { className: 'vg-flow-snippet', dir: 'auto' }, row.summary),
@@ -195,8 +194,5 @@ function Flow({ ui }) {
       links.length > 0 && h('section', { className: 'vg-flow-suggestions' },
         h('h2', null, t('flowConversations')),
         links.map(id => h('div', { className: 'vg-row vg-flex vg-apart', key: id },
-          h('span', { className: 'vg-flow-title', dir: 'auto' }, ui.names.get(id) || t('unnamed')), ui.jump(id)))),
-      snapshot.inbox.length > 0 && h('details', { className: 'vg-flow-suggestions', open: expanded, onToggle: e => expand(e.currentTarget.open) },
-        h('summary', null, t('flowSuggestions'), pill(snapshot.inbox.length)),
-        expanded && snapshot.inbox.map(item => h(Inbox, { key: item.id, item, ui })))))
+          h('span', { className: 'vg-flow-title', dir: 'auto' }, ui.names.get(id) || t('unnamed')), ui.jump(id))))))
 }

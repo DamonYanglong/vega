@@ -198,11 +198,11 @@ test('the open waits of the bindings table are the rows of the activity panel; t
   assert.equal(await changeWaiting(store, { action: 'resume', id: answered.id }, clock.now), true, 'resuming an open wait changes nothing but is not an error')
   assert.equal(await changeWaiting(store, { action: 'close', id: answered.id }, clock.now), true)
   assert.equal(await changeWaiting(store, { action: 'close', id: answered.id }, clock.now), false, 'already closed')
-  assert.equal(await changeWaiting(store, { action: 'deliver', id: paused.id, sessionId: 'session-a' }, clock.now), false)
   assert.equal((await waitingRows(store, clock.now)).some(row => row.id === answered.id), false)
 
   const snapshot = await activitySnapshot(store, clock.now, 'session-dot')
-  assert.deepEqual([snapshot.now, snapshot.dotSessionId, snapshot.inbox, snapshot.waiting.map(row => row.id)], [clock.now, 'session-dot', [], [paused.id]])
+  assert.deepEqual([snapshot.now, snapshot.dotSessionId, snapshot.waiting.map(row => row.id)], [clock.now, 'session-dot', [paused.id]])
+  assert.deepEqual(Object.keys(snapshot).sort(), ['dotSessionId', 'now', 'tasks', 'waiting'])
   assert.equal('dotSessionId' in await activitySnapshot(store, clock.now, undefined), false)
 })
 

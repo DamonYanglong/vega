@@ -35,7 +35,6 @@ export interface SettingsView {
   revision: string
   fastModel: string
   busyDelivery: BusyDeliveryMode
-  gitlabEnabled: boolean
   primaryProvider?: string
   primaryModel?: string
   autoResolvedModel?: string
@@ -47,7 +46,6 @@ export const settingsCommand = z.strictObject({
   revision,
   fastModel: fastModelSpec,
   busyDelivery: busyMode.optional(),
-  gitlabEnabled: z.boolean().optional(),
 })
 
 const storedSchema = z.strictObject({
@@ -70,10 +68,11 @@ export interface VegaSettingsOptions {
   defaults: {
     fastModel: string
     busyDelivery: BusyDeliveryMode
+    /** Seed of a host with an explicit configuration; a flag an older settings page saved in the storage wins over it. */
     gitlabEnabled?: boolean
   }
   listModels(): Promise<FastModelCatalog>
-  onChange(value: { fastModel: string; busyDelivery: BusyDeliveryMode; gitlabEnabled: boolean }): Promise<void> | void
+  onChange(value: { fastModel: string; busyDelivery: BusyDeliveryMode }): Promise<void> | void
 }
 
 export class VegaSettings {
@@ -90,6 +89,7 @@ export class VegaSettings {
     return this.saved?.busyDelivery ?? this.options.defaults.busyDelivery
   }
 
+  /** The flag an older settings page kept for GitLab: read by the plugin as the seed of the connector, never changed by a save here. */
   get gitlabEnabled(): boolean {
     return this.saved?.gitlabEnabled ?? (this.options.defaults.gitlabEnabled === true)
   }
@@ -131,11 +131,7 @@ export class VegaSettings {
   async init(): Promise<void> {
     this.saved = await this.readStored()
     if (this.saved) {
-      await this.options.onChange({
-        fastModel: this.fastModel,
-        busyDelivery: this.busyDelivery,
-        gitlabEnabled: this.gitlabEnabled,
-      })
+      await this.options.onChange({ fastModel: this.fastModel, busyDelivery: this.busyDelivery })
     }
   }
 
@@ -151,17 +147,17 @@ export class VegaSettings {
       if (diskRev !== this.revision) throw new Error('STALE')
       const verifiedFast = await this.validateFastModel(command.fastModel, catalog)
       const nextBusy: BusyDeliveryMode = command.busyDelivery ?? this.busyDelivery
-      const nextGitlab: boolean = command.gitlabEnabled ?? this.gitlabEnabled
       signal?.throwIfAborted()
       const next: StoredSettings = {
         revision: randomUUID(),
         fastModel: verifiedFast,
         busyDelivery: nextBusy,
-        gitlabEnabled: nextGitlab,
+        // A connector is switched on its card only: the saved GitLab flag is carried over as it is.
+        ...(this.saved?.gitlabEnabled !== undefined ? { gitlabEnabled: this.saved.gitlabEnabled } : {}),
       }
       await this.options.meta.put(KEY, { value: JSON.stringify(storedSchema.parse(next)) })
       this.saved = next
-      await this.options.onChange({ fastModel: verifiedFast, busyDelivery: nextBusy, gitlabEnabled: nextGitlab })
+      await this.options.onChange({ fastModel: verifiedFast, busyDelivery: nextBusy })
       return this.toView(catalog)
     } finally {
       this.changing = false
@@ -173,7 +169,6 @@ export class VegaSettings {
       revision: this.revision,
       fastModel: this.fastModel,
       busyDelivery: this.busyDelivery,
-      gitlabEnabled: this.gitlabEnabled,
       availableModels: catalog.availableModels,
       ...(catalog.primaryProvider ? { primaryProvider: catalog.primaryProvider } : {}),
       ...(catalog.primaryModel ? { primaryModel: catalog.primaryModel } : {}),

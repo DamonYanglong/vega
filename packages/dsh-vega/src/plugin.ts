@@ -565,8 +565,7 @@ export function createVegaPlugin(dependencies: VegaPluginDependencies = {}): Veg
         dotSession: async () => dotSessionId,
         activity: async () => activitySnapshot(hostStore, ports.now(), dotSessionId),
         async act(command) {
-          if (command.action === 'deliver' || command.action === 'ignore') throw new Error('STALE')
-          // Unmatched events go to the main session: there is no inbox to triage, and nothing to deliver again.
+          // Unmatched events go to the main session, so a wait is only paused, resumed or closed here.
           if (typeof command.id !== 'string' || !command.id.trim() || !await changeWaiting(hostStore, command, ports.now())) throw new Error('STALE')
         },
         taskCounts: () => journal.counts(dotSessionId ?? '').catch(() => IDLE_TASKS()),

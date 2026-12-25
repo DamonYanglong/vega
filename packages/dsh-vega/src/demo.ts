@@ -83,7 +83,7 @@ export function createDemoScene(): DemoScene {
     async activity() { await ready; return activitySnapshot(store, Date.now(), DOT) },
     async act(command) {
       await ready
-      if (command.action === 'deliver' || command.action === 'ignore' || !await changeWaiting(store, command, Date.now())) throw new Error('STALE')
+      if (!await changeWaiting(store, command, Date.now())) throw new Error('STALE')
     },
     async decide() {
       await ready

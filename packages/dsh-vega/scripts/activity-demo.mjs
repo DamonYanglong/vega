@@ -48,9 +48,6 @@ try {
   const again = await request({ mode: 'demo', command: { action: 'close', id: wait.id } })
   assert.equal(again.ok, false)
   console.log(`- 重复解除 → 已拦截：${again.error}`)
-  const byHand = await request({ mode: 'demo', command: { action: 'deliver', id: wait.id, sessionId: 'demo-report' } })
-  assert.equal(byHand.ok, false)
-  console.log(`- 手工投递 → 不再提供：${byHand.error}`)
 
   // 3. "模拟回复": the task that waits for a decision completes, and the message it sent is answered.
   console.log('\n## 从决定到成果：核对上线清单\n')
@@ -67,8 +64,8 @@ try {
 
   // 4. "重置" restores the whole sample.
   const restored = await run({ mode: 'reset' })
-  assert.deepEqual([restored.waiting.length, restored.tasks.length, restored.inbox.length], [2, 3, 0])
-  console.log('\n## 重置示例\n\n- 恢复为 2 条等待、3 个任务；未关联的事件直接进入 Vega 主对话，没有待分流清单。\n')
+  assert.deepEqual([restored.waiting.length, restored.tasks.length], [2, 3])
+  console.log('\n## 重置示例\n\n- 恢复为 2 条等待、3 个任务；外部事件直接进入 Vega 主对话并自动匹配，无需手工分流。\n')
   console.log('在 DSH 侧栏点 **Vega**，进入对话后点顶部星形头像 **活动 → 体验示例**。仓库根目录执行 `npm run demo -w dsh-vega` 可重放。')
 } finally {
   await ctx.fiber.dispose()

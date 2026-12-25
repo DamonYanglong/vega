@@ -22,7 +22,6 @@ import { randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 
-import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
@@ -320,7 +319,8 @@ export const vegaDomain = defineDomain({
     'event_ledger': { valueSchema: deliverySchema },
     'thread_routes': { valueSchema: threadRouteSchema },
     'topic_profiles': { valueSchema: topicProfileSchema },
-    // The insight journal (one row: the rolling state and the sealed retry batch) and the briefing log of the kernel.
+    // Two tables of an older build that the unified pipeline replaced: kept declared so an
+    // upgraded store still opens, and read by nothing any more.
     insights: { valueSchema: z.object({ value: z.string() }).loose() },
     briefings: { valueSchema: z.object({}).loose() },
   },
@@ -702,6 +702,3 @@ export function createHostPorts(services: HostServices, options: HostPortsOption
     },
   }
 }
-
-/** cordis `Context` can be passed to `createHostPorts` as it is (a type-level assertion only). */
-export type HostContext = Context & HostServices

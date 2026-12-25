@@ -101,12 +101,6 @@ const findDelegation: Finder = events => {
   return undefined
 }
 
-/** The owner's message among the events of one turn. */
-export function ownerQuestion(events: readonly Entry[]): Question | undefined {
-  const found = findQuestion(events)
-  return found && { text: found.text, time: found.time }
-}
-
 /**
  * Reads the current turn of a session up to three times while its event log
  * keeps moving, and returns what `find` found in it. Only the turn and the

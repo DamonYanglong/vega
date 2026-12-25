@@ -8,12 +8,12 @@ import { createDemoScene } from '../src/demo.js'
 const root = new URL('../../', import.meta.url)
 const navigation = await import(new URL('client/navigation.js', root).href)
 
-test('活动按来源显示关注对象和待分流事件，旧钉钉回信仍显示发言人', async () => {
+test('活动按来源显示关注对象，旧钉钉回信仍显示发言人', async () => {
   const shell = await readFile(new URL('client.js', root), 'utf8')
   const flow = await readFile(new URL('client/flow.js', root), 'utf8')
   const widgets = shell.slice(shell.indexOf('const dict ='), shell.indexOf('async function request('))
     .replace('/* VEGA_CLIENT_MODULES */', () => flow)
-  const { Waiting, Inbox, flowItems, dict } = runInNewContext(widgets + '\n;({ Waiting, Inbox, flowItems, dict })', {
+  const { Waiting, flowItems, dict } = runInNewContext(widgets + '\n;({ Waiting, flowItems, dict })', {
     useState: (initial: unknown) => [initial], h: (_type: unknown, _props: unknown, ...children: unknown[]) => children,
   })
   const item = { id: 'sample', source: 'build', peer: 'object-42', topic: 'result', sessionId: 'work',
@@ -35,9 +35,130 @@ test('活动按来源显示关注对象和待分流事件，旧钉钉回信仍�
   assert.match(timeout, /已超时/)
   assert.doesNotMatch(timeout, /暂停|恢复/)
   assert.equal(flowItems(expired)[0].state, 'expired')
-  const inbox = { sender: '同名对象', kind: 'ambiguous', sentAt: 1 }
-  assert.match(JSON.stringify(Inbox({ item: { ...inbox, source: 'pipeline' }, ui })), /pipeline/)
-  assert.match(JSON.stringify(Inbox({ item: inbox, ui })), /同名对象/)
+})
+
+test('the bilingual dictionaries are symmetric and complete: zh and en hold the same keys, every key the client asks for exists, and no key is left unread', async () => {
+  const modules = ['client/navigation.js', 'client/sidebar.js', 'client/flow.js', 'client/handoff.js', 'client/connection.js', 'client/connectors.js', 'client/settings.js']
+  const shell = await readFile(new URL('client.js', root), 'utf8')
+  const sources = [shell, ...await Promise.all(modules.map(name => readFile(new URL(name, root), 'utf8')))]
+  // The client modules are inlined into the panel factory, so the dictionary they build is
+  // evaluated here the same way: the base dict of the shell plus every `Object.assign(dict…)` block.
+  const base = shell.slice(shell.indexOf('const dict ='), shell.indexOf('const css = `'))
+  const stripped = sources.slice(1).map(text => text.replace(/^export (?=(async )?function )/gm, ''))
+  const sandbox = runInNewContext(base + '\n' + stripped.join('\n') + `
+;(() => {
+  const registered = {}
+  const ctx = {
+    effect(fn) { fn() },
+    slots: { inject() {} },
+    connection: { generation: { subscribe: () => () => {} }, state: { subscribe: () => () => {} } },
+    locale: { register: (ns, dict) => { registered[ns] = dict }, bind: () => () => '' },
+  }
+  installConversationHandoffs(ctx)
+  return { dict, registered }
+})()`, {})
+  const { dict, registered } = sandbox as { dict: Record<'zh' | 'en', Record<string, string>>; registered: Record<string, Record<'zh' | 'en', Record<string, string>>> }
+
+  const zhKeys = Object.keys(dict.zh).sort()
+  assert.deepEqual(Object.keys(dict.en).sort(), zhKeys, 'the zh and en dictionaries hold the same keys')
+
+  /** Keys the client reaches through a prefix plus a variable (`t('ding.' + status)`), with every value the code can pass. */
+  const families: Record<string, string[]> = {
+    'flow.': ['created', 'running', 'waiting', 'decision', 'completed', 'failed', 'reply', 'sent', 'progress', 'watch', 'event', 'expired', 'paused'],
+    'done.': ['pause', 'resume', 'close', 'demoDecision'],
+    'connState.': ['idle', 'running', 'starting', 'suspended', 'stopped', 'failed'],
+    'connStatus.': ['ready', 'missing-binary', 'unauthenticated', 'misconfigured', 'error'],
+    'connHintKind.': ['install', 'login'],
+    'setBusy.': ['follow-dsh', 'steer', 'wait-idle', 'queue'],
+    'ding.': ['setup', 'off', 'paused', 'connected', 'connecting', 'retrying', 'failed', 'missing', 'login', 'changed', 'disabled', 'configured'],
+    'dingHelp.': ['missing', 'login', 'changed', 'configured', 'disabled', 'paused', 'failed', 'retrying', 'connecting', 'connected'],
+    'dingScope.': ['base', 'configured'],
+    'dingState.': ['ready', 'retrying', 'failed'],
+  }
+  /** Keys the client asks for through a plain variable whose values the code lists as literals. */
+  const variableKeys = ['inboxRetry', 'inboxProblem', 'inboxLive', 'inboxSync', 'gitlabUnauth', 'existing', 'blocked', 'setSaved', 'setOffline',
+    'connOffline', 'connUnknown', 'dingSaved', 'dingUncertain', 'pause', 'resume']
+
+  /** Every dictionary key a `t(...)` call passes as a literal (at the start of the argument or in a ternary branch),
+   *  every key the scope `choice(...)` helper translates, and every `prefix.` a call builds for a variable suffix.
+   *  Operands of comparisons are not keys. */
+  const literals = new Set<string>()
+  const prefixes = new Set<string>()
+  /** The balanced argument text of every call of `name`, also across line breaks and nested calls. */
+  function* argumentsOf(text: string, name: string): Generator<string> {
+    for (const open of text.matchAll(new RegExp(`\\b${name}\\(`, 'g'))) {
+      const from = open.index + name.length + 1
+      let depth = 1
+      for (let at = from; at < text.length; at++) {
+        if (text[at] === '(') depth++
+        else if (text[at] === ')') {
+          depth--
+          if (depth === 0) { yield text.slice(from, at); break }
+        }
+      }
+    }
+  }
+  /** A literal at the start of the argument or in a ternary branch; `prefix.` values feed a variable suffix instead. */
+  const collectKeys = (argument: string) => {
+    for (const quote of argument.matchAll(/(?:^|[?:]\s*)(['"`])((?:(?!\1).)*)\1/g)) {
+      const value = quote[2]!
+      if (value.includes('${')) continue
+      if (value.endsWith('.')) prefixes.add(value)
+      else literals.add(value)
+    }
+  }
+  for (const text of sources) {
+    for (const argument of argumentsOf(text, 't')) collectKeys(argument)
+    // The scope choices hand their labels to the `choice` helper: its second and third arguments are dictionary keys.
+    for (const argument of argumentsOf(text, 'choice')) {
+      const parts: string[] = []
+      let depth = 0
+      let current = ''
+      for (const char of argument) {
+        if (char === ',' && depth === 0) { parts.push(current); current = ''; continue }
+        if (char === '(') depth++
+        if (char === ')') depth--
+        current += char
+      }
+      parts.push(current)
+      for (const part of parts.slice(1)) {
+        for (const quote of part.matchAll(/(['"])((?:(?!\1).)*)\1/g)) literals.add(quote[2]!)
+      }
+    }
+    for (const template of text.matchAll(/`([A-Za-z][A-Za-z-]*\.)\$\{/g)) prefixes.add(template[1]!)
+  }
+  for (const key of literals) {
+    assert.ok(key in dict.zh, `the client asks for "${key}" and the zh dictionary misses it`)
+    assert.ok(key in dict.en, `the client asks for "${key}" and the en dictionary misses it`)
+  }
+  for (const [prefix, suffixes] of Object.entries(families)) {
+    const expected = suffixes.map(suffix => prefix + suffix).sort()
+    assert.deepEqual(zhKeys.filter(key => key.startsWith(prefix)), expected, `the ${prefix}* keys of the zh dictionary`)
+    assert.deepEqual(Object.keys(dict.en).filter(key => key.startsWith(prefix)).sort(), expected, `the ${prefix}* keys of the en dictionary`)
+    assert.ok(prefixes.has(prefix), `the code still asks for the ${prefix}* family`)
+  }
+  const covered = new Set([...literals, ...variableKeys, ...Object.entries(families).flatMap(([prefix, suffixes]) => suffixes.map(suffix => prefix + suffix))])
+  assert.deepEqual(zhKeys.filter(key => !covered.has(key)), [], 'every key of the dictionary is read by the client')
+
+  // The handoff card carries its own small namespace: same rules, checked against what the code registers and reads.
+  const handoff = registered['vega-handoff']
+  const handoffKeys = Object.keys(handoff.zh).sort()
+  assert.deepEqual(Object.keys(handoff.en).sort(), handoffKeys, 'the handoff namespace holds the same keys in both languages')
+  const handoffLiterals = new Set([...sources[sources.indexOf(shell) + 1 + modules.indexOf('client/handoff.js')]!.matchAll(/label\(\s*'([^']+)'/g)].map(match => match[1]!))
+  assert.deepEqual(handoffKeys.filter(key => !handoffLiterals.has(key)), [], 'every handoff key is read by the card')
+  for (const key of handoffLiterals) {
+    assert.ok(key in handoff.zh && key in handoff.en, `the handoff card asks for "${key}" and a dictionary misses it`)
+  }
+
+  // The manifest translations of the package (locale/*.json) hold the same keys as one another.
+  const manifestTexts = await Promise.all(['zh.json', 'zh-CN.json', 'en.json'].map(name => readFile(new URL(`locale/${name}`, root), 'utf8')))
+  const manifests = manifestTexts.map(text => JSON.parse(text) as Record<string, unknown>)
+  const manifestKeys = manifests.map(manifest => Object.keys(manifest).sort())
+  for (const keys of manifestKeys.slice(1)) assert.deepEqual(keys, manifestKeys[0], 'the locale manifests hold the same keys')
+  for (const manifest of manifests) {
+    const meta = manifest.meta as Record<string, unknown> | undefined
+    assert.ok(meta && typeof meta.title === 'string' && typeof meta.description === 'string' && typeof meta.detail === 'string')
+  }
 })
 
 test('直连页面可在流式代次未就绪时握手，断线和重连必须撤下旧预览', () => {
