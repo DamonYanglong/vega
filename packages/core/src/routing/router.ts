@@ -178,7 +178,6 @@ export class ModelTopicRouter implements EventRouter {
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<undefined>(resolve => {
       timer = setTimeout(() => resolve(undefined), request.timeoutMs)
-      timer.unref?.()
     })
     try {
       return await Promise.race([this.#options.llm.complete(model === undefined ? request : { ...request, model }), timeout])

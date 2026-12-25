@@ -142,7 +142,6 @@ export async function buildTopicProfile(llm: LlmPort, input: BuildProfileInput, 
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<undefined>(resolve => {
       timer = setTimeout(() => resolve(undefined), timeoutMs)
-      timer.unref?.()
     })
     try {
       const raw = await Promise.race([llm.complete(model === undefined ? request : { ...request, model }), timeout])
