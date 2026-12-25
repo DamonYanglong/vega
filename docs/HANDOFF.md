@@ -1,5 +1,16 @@
 # Vega 二期 · 交接说明
 
+> **阅读提示**：本文件是按时间倒序的交接日志，带日期的条目描述的是当时的状态。整理公开历史时，开发期的提交被压缩成了一个提交，日志里提到的开发期提交号在本仓库里检索不到；现行实现以代码和其余文档为准。
+
+> **2026-12-25 17:45 全仓开源合规审计（基于公开基线 `425749e` 的分支 `chore/open-source-audit`，未推送）**：按任务书清理了协议、包清单、文档、源码残留、CI 与门禁五个方面。用户的三个决定：① 协议保持 MIT，版权行写 `Copyright (c) 2026 DamonYanglong`；② `一期/` 从主线删除，归档在 `chore/archive-phase-one` 分支（两处文件树一致）；③ Multica 个人收件箱跟随 Multica 卡片。
+> 1. **协议与包清单**：根 `LICENSE` 的版权行由旧项目名改为作者，三个包下各放一份逐字节相同的副本，打包清单因此带上了协议。新增 `THIRD_PARTY_LICENSES.md`：直接依赖除 `typescript`（Apache-2.0，仅构建工具）外都是 MIT。根目录和三个包的清单补了 `author`、`homepage`、`repository`、`bugs`；`author` 只写名字，因为合规门禁会拒绝非示例域名的邮箱。`dsh-vega` 的 10 个宿主包依赖范围从写死 `0.3.0-rc.4` 放宽到 `^0.3.0-rc.4`，锁文件只改了这 10 行。`.gitignore` 去掉旧项目名的构建目录规则，加了 `*.tgz`。
+> 2. **行为变化（Multica）**：`multicaInboxEnabled` 不再有默认值，随包的默认配置里也不再带这一行。Multica 渠道开启时个人收件箱默认开启，只有显式写 `false` 才单独关闭，派工跟踪保留。此前随包默认是 `false`，所以已有安装升级后，开着 Multica 渠道的会开始收到个人通知。要单关收件箱，应写在宿主的插件配置里；写在本机从源码构建的 `dist/cordis.patch.yml` 里会在下次构建时被还原。
+> 3. **删掉的残留**：活动面板里旧的手工分流（两个组件、17 个无人读取的字典键、恒为空的 `inbox` 字段、恒报过期的 `deliver` / `ignore` 动作）；设置保存时的 `gitlabEnabled` 参数，旧版本存下的值仍作为 GitLab 卡片的初始状态；两个无人引用的导出。新增一项测试锁定中英文字典键完全对称。
+> 4. **文档**：13 份文档对照现行代码逐篇修正（版本号、合并窗口与上下文条数等数字、切流前的操作描述、Multica 收件箱的新规则）；两份 README 补了开源协议、贡献指引和一期归档说明。本地链接 50 个全部有效，修复前有 21 个死链。
+> 5. **CI 与门禁**：新增 `.github/workflows/ci.yml`（Node 22.16.0 与 24.x 上依次安装、构建、测试、示例、校验打包清单）和 `CONTRIBUTING.md`。合规门禁新增两项：根协议与各包协议逐字节一致且版权行正确；所有 Markdown 的本地链接必须存在。源码中文行数配额按清理后的实际行数收紧（活动面板 18 → 12，示例 13 → 11，内核安全模块 3 → 2）。
+> 6. **验收**：冷构建后三包测试 **432 项（83 + 167 + 182）**，0 失败 0 跳过，词根扫描实际执行并通过（对照公开基线是 425 项）。打包清单 109 个文件，六个必备文件齐全，没有测试文件和 `.ts` 实现源码，有 17 个 `.d.ts` 类型声明。隔离演练 17:42 通过，无残留进程。**未验证：Node 22.16.0，本机只有 Node 24，要等 CI 第一次运行。没有 push，没有合并 `main`，桌面版没有更新。**
+> 7. **没做的**：`RouteDecision` 里四个既无生产者也无消费者的分支类型；只在类型声明里被引用的约 80 个导出类型；脚本里的用户可见中文提示（门禁目前只约束 `src` 下的 TS 文件）。三个包仍是 `private: true`，要发到 npm 需去掉。
+
 > **2026-12-25 09:05 群白名单（用户要接一个内部上线系统的"部署完成"通知，代码不进本仓库；方向是"不能有过滤规则，做成通用模式，简单的群白名单就可以"）**：提交 `4c6e917`（代码与测试）、`0f8b8ec`（文档），未推送。**桌面版还没装，等用户确认。**
 > 1. **做法**：该通知只出现在一个钉钉群里（机器人发的纯文本），没有回调。不做任何内容或发送者过滤，只用群白名单：连接页「群聊普通消息 → 选择群」就是白名单，所选群里的每条普通消息原样进入 Vega，由路由器判断交给哪个会话（与某个进行中的任务相关就交给它，否则交给 Vega 对话）。@我 和单聊不变。
 > 2. **顺带发现并修掉的回归**：「选择群」「排除群」的过滤自切流（`8dfeb10`）起没有生效。界面收集了范围，宿主也传给了连接器（`listen.groupFilterMode` / `groupFilterIds`），但连接器里读它的代码和测试在那次提交里被删了：只要开了群聊普通消息，订阅的就是全部群，所有群的普通消息都进洞见。用户当时的选择是"只收单聊和 @我"，所以没有实际影响。现在过滤在连接器进内核前统一做一次，实时、断点补收、兼容模式回填三条路都经过它。
@@ -37,7 +48,7 @@
 > 4. **演练落实的两条设计规则**（初版演练因此失败，不是故障）：① 只有**本人回合**里的发送才建立绑定；② 没有 @我的**普通群消息是 `ambient`**，只进洞见引擎、不路由，它的台账行按现有测试约定停在 `reserved`。
 >    **规则①是切流带来的行为变化，需要用户决定。** 连接器自 12-23（`d0c6d4d`）起就带这条规则，但切流前宿主走旧路径，任何会话的前台发送都会登记；`8dfeb10` 把它接到宿主上之后，由 Vega 对话委派的任务会话发出的消息不再登记，回信只能靠路由器按话题内容找回。12-19 验证过的"任务会话发钉钉 → 回信回到该会话"因此不再有保证，现在也没有测试覆盖这条路径。可选处理：(a) 保持现状，在任务指令里写明任务会话的发送不会被跟踪；(b) 把"本人在 Vega 对话回合里用 `vega_task` 委派"视为授权，任务会话首轮里的发送允许登记；(c) 任务会话对外发送一律回到原会话由本人确认。本轮没有改动，等用户选择。**用户随后选择 (b)，已实现，见上方 19:47 的记录。**
 > 5. **切流时停用或删除的能力**（尚未逐项请用户确认是否接受）：话题复核开关 `topicReview`；Multica 历史提及恢复 `multicaRecovery`；`vega_waiting` 的 `decision` 动作；`observation.focus`；限时全群观察（`observation.until`）与打包脚本的试用安装模式；未匹配事件的手工分流与忽略（现在进入 Vega 对话）；Multica 工单绑定的暂停与恢复；回信转达到 Vega 对话（`dot.relay`）；静默发送者名单 `silentSenders`；续问窗口 `followupWindowMs` 与账本保留期 `retentionMs`（内核固定为绑定 24 小时、台账 7 天）；话题路由开关 `topicRouting`；旧投递渲染器 `renderDelivery`、`topicTimeline`、`formatBeijing`。
-> 6. **文档**：按现行实现改了 [HARNESS_GUIDE](HARNESS_GUIDE.md)（新增"连接器"一节与演练清单项）、[SOURCES](SOURCES.md)（原先引用的 `sources-demo.mjs` 已随 `8dfeb10` 删除；`vega_watch`、`SourceAdapter` 改为 `vega_waiting follow` 与 `EventConnector`）、随包发布的 [DETAIL](../packages/dsh-vega/docs/DETAIL.md)（"回信怎样回到工作会话"重写，去掉待确认列表）、[OBSERVATION](OBSERVATION.md) 的路由小节、README 与 DESIGN 的指向说明。**只做了部分对齐**：ACTIVITY、INSIGHTS、OBSERVATION 的观察统计部分和使用指南仍含 12-19/12-20 的描述（全群观察、多个候选等），未按现行代码逐条复核。
+> 6. **文档**：按现行实现改了 [HARNESS_GUIDE](HARNESS_GUIDE.md)（新增"连接器"一节与演练清单项）、[SOURCES](SOURCES.md)（原先引用的 `sources-demo.mjs` 已随 `8dfeb10` 删除；`vega_watch`、`SourceAdapter` 改为 `vega_waiting follow` 与 `EventConnector`）、随包发布的 [DETAIL](../packages/dsh-vega/docs/DETAIL.md)（"回信怎样回到工作会话"重写，去掉待确认列表）、OBSERVATION.md（已于 2026-12-25 移除）当时覆盖的路由小节、README 与 DESIGN 的指向说明。**只做了部分对齐**：ACTIVITY、INSIGHTS、OBSERVATION 的观察统计部分和使用指南仍含 12-19/12-20 的描述（全群观察、多个候选等），未按现行代码逐条复核。
 > 7. **一次需要知情的安全事件**：较早一轮插件测试用了裸 `dwsCommand`，`resolveDwsCommand` 回退到真实的 `/opt/homebrew/bin/dws`，真实执行了只读命令（`--version`、`profile list`、`contact user get-self`）和一次约 1–2 秒的 `dws event consume` 订阅。没有发送消息，也没有写入任何内容。假宿主此后拒绝测试目录之外的一切程序。
 > 8. **未验证**：设置页卡片在真实界面的显示（只有基于构建产物的单测）；真实模型下的路由质量（演练用按脚本回答的模型替身）；真实钉钉往来；委派任务的回信路径（开任务一步已由演练验证，见 19:47 的记录；续办一步未在真机验证）。真实桌面 profile 仍是旧构建，本轮没有改动。（这一句有误，见 19:47 记录第 7 条的更正。）
 > 9. **仍可清理的遗留**：钉钉源层的限时全群观察残留（`listen.allGroupsUntil`、`observationEnd`、`prepareObservation`、`enableBatches`、`DingTalkConnectorOptions.hooks`）；`client/observation.js` 的试用窗口分支；使用指南"单聊按话题跟进"里的时序细节；以及第 6 条列出的未复核文档。
@@ -48,13 +59,13 @@
 > 3. **验证证据**：① 全工作区 `npm test` **488 项单测 100% 通过**（`@vega/connectors` 172 + `@vega/core` 141 + `dsh-vega` 175），含 20 个维护者私有敏感词根的 `repo-hygiene.test.ts` 开源合规门禁 `0` 违规；② 真实打包版 `DeepSeek Harness.app` 隔离实例（`DSH_HOME=/tmp/dsh-vega-iso-e2e`）端到端闭环实测通过：工作会话发信 → 实时 `@我` 回复进入 `DingTalkConnector` → `UnifiedEventPipeline` → `ModelTopicRouter` 核验原文证据命中该工作会话 → 投递英文 `[VEGA INBOUND]` + 完整 `ORIGIN` 坐标 JSON 并唤醒工作会话完成第 2 轮总结，`stderr` 零报错；③ 本机存量 `~/.dsh/storages/vega.json` 只读迁移预演 100% 通过（18 张既有 `topic-profile:v2` 标签卡与模型/连接设置无损保留）。
 > 4. **开源发布前唯一注意事项**：当前工作树与源码已 100% 脱敏，但早期 Git 历史提交及部分历史 commit author 邮箱仍含内部信息；对外推送到公开 GitHub 仓库前请先执行孤儿分支压缩（squash / orphan branch）或 `git filter-repo` 清洗历史提交。
 
-> **2026-12-20 统一查询版**：原 `vega_briefing` 只读单项导致「你的信息里是没有这些报警的信息吗？」在读取前失败。新版保留精确编号追问；普通提问由主会话模型选择只读检索工具并可按关联查证，旧工具遇到非编号句式也转入真实检索。本人桌面 RPC 回合之外不授予正文查询权；没有再写入全量聊天。主会话有近期汇报目录，不能只查 `vega_status` 判断报警有无。已生成的摘要/汇报可在原保留期内读；重载后旧的群聊预览不能复原，不回拉历史。详见[试用与数据边界](INSIGHTS.md)。
+> **2026-12-20 统一查询版**：原 `vega_briefing` 只读单项导致「你的信息里是没有这些报警的信息吗？」在读取前失败。新版保留精确编号追问；普通提问由主会话模型选择只读检索工具并可按关联查证，旧工具遇到非编号句式也转入真实检索。本人桌面 RPC 回合之外不授予正文查询权；没有再写入全量聊天。主会话有近期汇报目录，不能只查 `vega_status` 判断报警有无。已生成的摘要/汇报可在原保留期内读；重载后旧的群聊预览不能复原，不回拉历史。详见试用与数据边界（INSIGHTS.md，已于 2026-12-25 移除）。
 
-> **2026-12-20 主对话汇报**：用户明确不要输入框旁的可点击汇总。已删除底栏，改用 `conversation.chat.turnTail`，按主会话已完成回合的编号和结束事件序号定位。原 08:00 夜报已生成 1 份、7 项的主对话早报。它不是伪造的用户或助手发言；不使用 `appendPluginRecord`，不唤醒有工具的 Agent。`vega_briefing` 只读本人追问的对应单项。验收要区分 `briefings.morningPublished`、`requested`、`morningVisible` 和实际用户确认。详情见[主对话汇报](INSIGHTS.md)。
+> **2026-12-20 主对话汇报**：用户明确不要输入框旁的可点击汇总。已删除底栏，改用 `conversation.chat.turnTail`，按主会话已完成回合的编号和结束事件序号定位。原 08:00 夜报已生成 1 份、7 项的主对话早报。它不是伪造的用户或助手发言；不使用 `appendPluginRecord`，不唤醒有工具的 Agent。`vega_briefing` 只读本人追问的对应单项。验收要区分 `briefings.morningPublished`、`requested`、`morningVisible` 和实际用户确认。详情见主对话汇报（INSIGHTS.md，已于 2026-12-25 移除）。
 
 > **最新纠正**：本期不实现正文脱敏。只预留未挂载的 `HostPorts.transformGroupText`，不要恢复姓名、编号、链接、凭据、联系方式、引用或转发等内容过滤。长度、观察授权、去重、回源与无工具分析的边界不变。仅使用当前事件的正文，不补拉历史。
 
-> **消息动态（2026-12-19 晚）**：用户随后确认把本轮新增普通群聊用于当前模型的无工具批量摘要、重要提醒、待办建议和夜报。不是把原文注入常驻对话。参考[动态说明](INSIGHTS.md)和[观察说明](OBSERVATION.md)。截止仍为 2026-12-20 20:12:15（北京时间）。只检查状态数字；不回读历史、不代用户回复、不自动执行或创建业务任务，不续期、不重建订阅、不执行全局退订。重建保留本机窗口；不要清空 dist。分发包默认关闭全群和分析。
+> **消息动态（2026-12-19 晚）**：用户随后确认把本轮新增普通群聊用于当前模型的无工具批量摘要、重要提醒、待办建议和夜报。不是把原文注入常驻对话。参考动态说明（INSIGHTS.md，已于 2026-12-25 移除）和观察说明（OBSERVATION.md，已于 2026-12-25 移除）。截止仍为 2026-12-20 20:12:15（北京时间）。只检查状态数字；不回读历史、不代用户回复、不自动执行或创建业务任务，不续期、不重建订阅、不执行全局退订。重建保留本机窗口；不要清空 dist。分发包默认关闭全群和分析。
 
 > **续交接（2026-12-19，对话优先版）**：用户指出不要先显示管理面板。现在侧栏 `vega-chat` 直达常驻对话，只有主对话顶部有 `vega-activity` 头像，活动抽屉按任务展示时间线与决策。已实现等待跨回合、回复续办及主动回传。先看 [试用与验收](ACTIVITY.md)。下文为 17:55 的交接基线，不要按旧步骤重装或向同事发测试消息。尚未目视验收深浅色、真实模型、真实钉钉闭环或冷启动。
 
@@ -86,7 +97,7 @@ Vega 是一个 DSH Host 插件 `dsh-vega`（内嵌与宿主无关的 `@vega/core
 ## 3. 代码地图
 
 ```text
-/Users/demo-owner/IdeaProjects/vega            分支 feat/dsh-phase2（未推送，main 未动），一期归档在 一期/
+/Users/demo-owner/IdeaProjects/vega            分支 feat/dsh-phase2（未推送，main 未动）；一期原型已从主线移除，归档在分支 chore/archive-phase-one
   packages/core          @vega/core  与宿主无关：契约 types.ts、路由 routes/match.ts、账本 ledger.ts、DWS 解析/确认/监听/补收 dws/*、
                                   不可信输入模板 compose.ts、编排 vega.ts（ingest / observeOutbound / 转达 / 任务）
   packages/dsh-vega      DSH bundle：ports.ts（HostPorts 实现：storageDomain / subprocess / 会话唤醒）、observer.ts（tools/result → 出站）、
