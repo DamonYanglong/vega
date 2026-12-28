@@ -37,9 +37,9 @@ package you do not need to build anything.
 1. In DSH choose **Plugins → Add plugin** and give the absolute path of the
    local `dsh-vega-0.8.1.tgz`. Uninstall an older third-party version first.
 2. Click **Vega**. **Not now, just use Vega** opens the conversation. To try
-   it, click **Activity → Try the sample → Check the release list → Simulate
-   reply: use 10%** and watch the task's timeline and result. The sample
-   only touches fictional data.
+   it, click **Vega** at the top of the conversation, then **Try the sample →
+   Check the release list → Simulate reply: use 10%**, and watch the task's
+   timeline and result. The sample only touches fictional data.
 3. To follow DingTalk, install DWS on the machine and run `dws login`. Confirm
    the account and the scope on the welcome page or under **Activity →
    DingTalk connection**. A fresh install does not listen by itself. Once

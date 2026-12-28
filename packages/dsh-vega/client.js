@@ -72,7 +72,8 @@ window.__ModuleLoader__.load({
       .vg-avatar{display:inline-flex;align-items:center;gap:5px;min-height:28px;white-space:nowrap;font:inherit;font-size:12px;font-weight:550;border-radius:18px;border:1px solid var(--dsw-alias-border-l1);padding:2px 9px 2px 3px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);cursor:pointer}
       .vg-avatar:hover{background:var(--dsw-alias-interactive-bg-hover)}
       .vg-avatar:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}
-      .vg-star{width:22px;height:22px;display:inline-grid;place-items:center;border-radius:50%;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base)}
+      .vg-logo{width:22px;height:22px;flex:none;display:inline-block}
+      .vg-logo img{display:block;width:100%;height:100%}
       .vg-avatar-count{color:var(--dsw-alias-state-warn-primary);font-variant-numeric:tabular-nums}
       @media(prefers-reduced-motion:no-preference){.vg-drawer[open]{animation:vg-appear .16s ease-out}@keyframes vg-appear{from{transform:translateX(18px);opacity:.3}}}
       .vg-page :is(h1,h2,h3,p){margin:0;color:inherit;text-align:start}
@@ -114,9 +115,12 @@ window.__ModuleLoader__.load({
       @container (max-width:550px){.vg-page .vg-row{padding:13px}.vg-page .vg-flex{gap:6px}.vg-page .vg-button{min-height:36px}.vg-page .vg-demo{padding:6px 10px}}
     `
 
+    // 与包内 icon.svg 是同一份文件：构建脚本把原文放进 PLUGIN_ICON。以图片显示、不读主题色，
+    // 背景皮肤把底色令牌改写成半透明时也不受影响。
+    const PLUGIN_ICON = /* VEGA_PLUGIN_ICON */ ''
+    const ICON_SOURCE = `data:image/svg+xml;utf8,${encodeURIComponent(PLUGIN_ICON)}`
     function Icon({ size = 16 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', 'aria-hidden': true },
-        h('circle', { cx: 12, cy: 12, r: 3.5 }), h('path', { d: 'M12 2v6M4 5l5 5M20 5l-5 5M3 20l6-6M21 20l-6-6' }))
+      return h('img', { src: ICON_SOURCE, width: size, height: size, alt: '' })
     }
 
     function button(label, onClick, disabled = false, style = '', props = {}) {
@@ -285,7 +289,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'vg-page', hidden: !!(configuring || connecting) }, h('div', { className: 'vg-wrap' },
         h('header', { className: 'vg-head' },
           h('div', { className: 'vg-flex vg-apart' },
-            h('div', { className: 'vg-flex' }, h('span', { className: 'vg-star' }, h(Icon)), h('h1', null, t('title'))),
+            h('div', { className: 'vg-flex' }, h('span', { className: 'vg-logo' }, h(Icon)), h('h1', null, t('title'))),
             h('div', { className: 'vg-flex' }, button(t('refresh'), refresh, busy, 'vg-quiet'),
               demo ? button(t('reset'), () => load(undefined, true), busy) : button(t('demo'), switchMode, busy && !!snapshot),
               button('×', () => close(), false, 'vg-quiet vg-close', { 'aria-label': t('exit'), title: t('exit') }))),
@@ -423,11 +427,12 @@ window.__ModuleLoader__.load({
             void getHome(controller.signal).catch(() => {})
             return () => controller.abort()
           }, [running])
-          const label = count ? t('flowDecisions', { count }) : t('avatar')
+          // 可访问名称以「Vega 活动」开头，包含按钮上的可见文字 Vega；有待决定的事项时再附数量。
+          const label = count ? `${t('avatar')} · ${t('flowDecisions', { count })}` : t('avatar')
           return h(React.Fragment, null, h('style', null, css),
             h('button', { className: 'vg-avatar', type: 'button', onClick: () => open('activity'), title: label,
               'aria-label': label, 'aria-haspopup': 'dialog', 'aria-expanded': !!page },
-              h('span', { className: 'vg-star' }, h(Icon)), t('title'), count > 0 && h('span', { className: 'vg-avatar-count' }, count)),
+              h('span', { className: 'vg-logo' }, h(Icon)), t('name'), count > 0 && h('span', { className: 'vg-avatar-count' }, count)),
             page && h(Portal, null, h(Drawer, { ctx, t, language: active, sessionId: props.sessionId, extras: sidebarExtras(),
               dismiss: () => open(null) })))
         }
