@@ -446,7 +446,7 @@ vega/
 | UT-001 | TC-001 | `packages/core/test/preflight.test.ts` :: `checkAll_AllConnectorsReady_StartsWithoutAlert` | 正常场景 |
 | UT-002 | TC-002 | `packages/core/test/pipeline-routing.test.ts` :: `ingest_CrossConnectorEvents_RoutesViaUnifiedModelWithOriginCoordinates` | 正常场景 |
 | UT-003 | TC-003 | `packages/connectors/test/outbound-bindings.test.ts` :: `observeOutbound_DwsGlabMultica_RegistersUnifiedSessionBindings` | 正常场景 |
-| UT-004 | TC-004 | `packages/core/test/handoff.test.ts` :: `executeHandoff_VisibleSession_InheritsModelAndTransfersAllBindings` | 正常场景 |
+| UT-004 | TC-004 | `packages/core/test/handoff.test.ts` :: `executeHandoff_VisibleSession_KeepsDirectoryAndTransfersAllBindings` | 正常场景 |
 | UT-005 | TC-005 | `packages/core/test/pipeline-routing.test.ts` :: `ingest_QuotedMessageOffTopic_ModelOverridesMechanicalBindingToMainSession` | 边界场景 |
 | UT-006 | TC-006 | `packages/core/test/preflight.test.ts` :: `checkAll_RepeatedRestartWithSameMissingCli_NotifiesMainSessionOnceAndRecoversOnRecheck` | 边界场景 |
 | UT-007 | TC-007 | `packages/dsh-vega/test/storage-migration.test.ts` :: `migrateLegacyStore_ExistingVegaJson_PreservesSettingsAndOpenBindings` | 边界场景 |

@@ -119,7 +119,6 @@ export interface CreateVisibleSessionInput {
   title: string
   workspaceTitle?: string
   cwd?: string
-  model?: string
   /** First user message written into the new session. */
   openingText?: string
   parentId?: string

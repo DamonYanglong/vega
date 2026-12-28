@@ -2,10 +2,12 @@
  * `HandoffService`: the owner's own turn hands the work of one session over
  * to a new visible session in the same workspace.
  *
- * The new session inherits the directory and the model of the source
- * session and receives the handoff envelope as its first message: an
- * English frame around the owner's brief, which stays verbatim in the
- * owner's language. Every active binding of the source session (open or
+ * The new session inherits the directory of the source session and
+ * receives the handoff envelope as its first message: an English frame
+ * around the owner's brief, which stays verbatim in the owner's language.
+ * Its model is left to the host, which starts it on the default model: the
+ * source session often runs a cheap assistant model that the work itself
+ * should not inherit. Every active binding of the source session (open or
  * paused waits, threads, issues, merge requests) moves to the new session,
  * so later replies reach the session that now owns the work.
  */
@@ -38,8 +40,6 @@ export interface HandoffResult {
   workspaceTitle: string
   title: string
   cwd?: string
-  /** Model inherited from the source session, when it had one. */
-  model?: string
   /** Bindings moved to the new session. */
   transferred: number
   openingText: string
@@ -129,7 +129,6 @@ export class HandoffService {
       created = await create.call(ports.sessions, {
         title, cwd, openingText, parentId: request.sessionId,
         ...(source?.workspaceTitle ? { workspaceTitle: source.workspaceTitle } : {}),
-        ...(source?.model ? { model: source.model } : {}),
       })
     } catch (error) {
       ports.log?.('error', 'handoff: session creation failed')
@@ -144,7 +143,6 @@ export class HandoffService {
       sessionId: created.sessionId,
       workspaceTitle: created.workspaceTitle,
       title, cwd,
-      ...(source?.model ? { model: source.model } : {}),
       transferred,
       openingText,
     }

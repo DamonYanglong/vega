@@ -73,11 +73,11 @@ export interface HarnessAdapterServices extends HostServices {
   sessionTitle?: { rename(session: unknown, title: string): unknown; get?(session: unknown): { title?: string } | undefined }
 }
 
-/** The session an agent stands for and the model selection the host exposes for it. */
+/** The session an agent stands for and the model route the host exposes for it. */
 interface HostAgent {
   id: string
   session: { id: string }
-  model?: { current?(): { provider?: string; model?: string; reasoningEffort?: string } | undefined; select?(selection: object): unknown }
+  model?: { current?(): { provider?: string; model?: string; reasoningEffort?: string } | undefined }
 }
 
 export interface HarnessAdapterOptions {
@@ -220,16 +220,8 @@ export async function createVisibleDshSession(services: HarnessAdapterServices, 
   await controller.create({ sessionId, cwd })
   const resolved = await controller.resolveAgent(sessionId)
   if ('error' in resolved) throw resolved.error instanceof Error ? resolved.error : new Error(String(resolved.error))
-  // The model of the source session, when the host offers a selection for the new one.
-  const selection = input.model?.split(':')
+  // No model is selected here on purpose: the host starts the new session on its default model.
   const target = resolved.agent as unknown as HostAgent
-  if (selection && selection.length === 2 && target.model?.select) {
-    try {
-      target.model.select({ provider: selection[0], model: selection[1] })
-    } catch {
-      /* The host keeps its default model; the handoff itself is not at risk. */
-    }
-  }
   let workspaceTitle = input.workspaceTitle ?? input.title
   const registry = services.workspaceRegistry
   if (registry) {
