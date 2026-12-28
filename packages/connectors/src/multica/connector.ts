@@ -365,10 +365,13 @@ export class MulticaConnector implements EventConnector {
       return this.#lastReport
     }
     const switched = probe.partition !== this.client.partition
+    // A host that kept the channel off hands over a placeholder without an account: there is nothing to switch away from then.
     this.#lastReport = defineReport(this.id, {
       status: switched ? 'misconfigured' : 'ready', binary: TOOL_NAME,
       message: switched
-        ? 'The Multica profile on this machine belongs to another account than the running connector; restart the plugin to rebind'
+        ? this.client.workspaceId
+          ? 'The Multica profile on this machine belongs to another account than the running connector; restart the plugin to rebind'
+          : 'The Multica CLI on this machine is signed in, but the connector is bound to no account; use Recheck to bind it'
         : `signed in as member ${probe.memberId} in workspace ${probe.workspaceId}`,
     }, ctx.now())
     return this.#lastReport

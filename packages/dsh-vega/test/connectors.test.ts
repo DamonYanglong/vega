@@ -209,6 +209,30 @@ test('the switch is stored and outlives the catalog; an unknown connector is ref
   await again.stop()
 })
 
+test('a switch the owner stored on outlives the catalog: the login is read when the catalog is rebuilt, so the channel never starts on its placeholder', async () => {
+  const client: MulticaClient = {
+    workspaceId: WS, partition: `multica:${WS}`, current: async () => true, me: async () => 'member-1',
+    issue: async () => undefined, runs: async () => [], comments: async () => [], subscribe: async () => {},
+  } as unknown as MulticaClient
+  const fp = fakePorts()
+  const read: string[] = []
+  const options: ConnectorCatalogOptions = { ports: fp.ports, config, enabled: { ...off }, commandTimeoutMs: 5_000, gitlabClient: never,
+    multicaClient: async () => { read.push('multica'); return client },
+    notify: async () => true, runtime: fp.runtime, ingest: never, fixed: ['dingtalk'] }
+  const first = await createConnectorCatalog(options)
+  await first.start()
+  await first.apply({ action: 'toggle', id: 'multica', enabled: true })
+  await first.stop()
+  // The plugin restarts on the same store: the configuration seed still says off, the stored switch says on.
+  read.length = 0
+  const again = await createConnectorCatalog(options)
+  const multica = (await again.start()).find(card => card.id === 'multica')!
+  assert.deepEqual(read, ['multica'], 'the login is read for a channel the owner switched on, whatever the seed says')
+  assert.deepEqual([multica.enabled, multica.partition, multica.report?.status, multica.state], [true, `multica:${WS}`, 'ready', 'running'])
+  assert.doesNotMatch(multica.report?.message ?? '', /another account/)
+  await again.stop()
+})
+
 test('GitLab: after the login "Recheck" rebuilds the connector with the real account', async () => {
   const fp = fakePorts()
   let loggedIn = false
