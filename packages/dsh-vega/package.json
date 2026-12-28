@@ -1,6 +1,6 @@
 {
   "name": "dsh-vega",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Vega on the DSH host: give goals in a standing conversation, receive progress, answer decisions, and open the avatar for the task timeline.",
   "license": "MIT",
   "author": "DamonYanglong",

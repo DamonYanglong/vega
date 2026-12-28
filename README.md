@@ -30,12 +30,12 @@ sign-in hints in both the Settings drawer and a deduplicated main-chat notice.
 
 ## Install and first use
 
-The detailed guide is the [Vega 0.8.0 user guide](packages/dsh-vega/docs/使用指南.md)
+The detailed guide is the [Vega 0.8.1 user guide](packages/dsh-vega/docs/使用指南.md)
 (in Chinese) for the DSH 0.4.0-rc.1 desktop app on macOS. With a plugin
 package you do not need to build anything.
 
 1. In DSH choose **Plugins → Add plugin** and give the absolute path of the
-   local `dsh-vega-0.8.0.tgz`. Uninstall an older third-party version first.
+   local `dsh-vega-0.8.1.tgz`. Uninstall an older third-party version first.
 2. Click **Vega**. **Not now, just use Vega** opens the conversation. To try
    it, click **Activity → Try the sample → Check the release list → Simulate
    reply: use 10%** and watch the task's timeline and result. The sample
