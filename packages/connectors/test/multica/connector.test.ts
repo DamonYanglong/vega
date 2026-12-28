@@ -164,7 +164,15 @@ test('preflight reports the profile state and the token check without leaking th
   const switched = await connectorFor(respond(200, { id: ME }), 'part-of-another-account').preflight(env)
   assert.equal(switched.status, 'misconfigured')
   assert.match(switched.message ?? '', /restart the plugin to rebind/)
-  for (const report of [missing, invalid, overridden, rejected, unreachable, ready, switched]) {
+  // A placeholder holds no account at all: the report says so instead of blaming another account.
+  const unavailable = async (): Promise<never> => { throw new Error('MULTICA_UNBOUND') }
+  const placeholder = new MulticaConnector({
+    client: { workspaceId: '', partition: 'multica:unbound', current: async () => false, issue: unavailable, runs: unavailable, comments: unavailable, subscribe: unavailable },
+    configPath, fetch: respond(200, { id: ME }), probeProfile: true,
+  })
+  const unbound = await placeholder.preflight(env)
+  assert.deepEqual([unbound.status, unbound.message], ['misconfigured', 'The Multica CLI on this machine is signed in, but the connector is bound to no account; use Recheck to bind it'])
+  for (const report of [missing, invalid, overridden, rejected, unreachable, ready, switched, unbound]) {
     assert.ok(!JSON.stringify(report).includes('mul_demo_token'), 'the token never appears in a report')
   }
 })

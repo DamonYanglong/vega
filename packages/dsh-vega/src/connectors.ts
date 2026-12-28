@@ -175,6 +175,14 @@ export async function createConnectorCatalog(options: ConnectorCatalogOptions): 
     else if (id === 'multica') runtime.register(new MulticaConnector({ client: client as MulticaClient, inbox: options.multicaInbox === true }), seed('multica'))
   }
 
+  // A switch the owner stored earlier wins over the configuration seed, so the login of such a channel is read
+  // when the catalog is built as well. Without this the channel started on its placeholder after every restart
+  // and only "Recheck" bound it; meanwhile its preflight reported another account and the inbox was not polled.
+  // A channel whose seed was on has read its login above and is left alone: its CLI is not run a second time.
+  for (const id of ['gitlab', 'multica'] as const) {
+    if (!isOn(id) && runtime.get(id)?.partition === `${id}:unbound`) await rebind(id)
+  }
+
   return {
     start: async () => { await runtime.start(); return cards() },
     cards,
