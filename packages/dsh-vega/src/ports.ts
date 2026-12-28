@@ -2,7 +2,7 @@
  * The DSH implementation of `HostPorts`: the capabilities the adapter offers,
  * mapped to the services of DSH.
  *
- * The mapping (host services of DSH 0.3.0-rc.4; see dsh-capabilities.md):
+ * The mapping (host services of DSH 0.4.0-rc.1; see dsh-capabilities.md):
  * - `store`  → `ctx.storageDomain.open(defineDomain(...))`: the persistent KV domain `vega`, validated with zod.
  * - `run`    → `ctx.subprocess.spawn` (collect mode): `argv[0]` is the executable, with the
  *              semantics of `shell:false`; a body travels through arguments only, and a timeout
@@ -26,6 +26,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { Domain, DomainSpec, KvTable as StorageKvTable } from '@deepseek-ai/dsh-storage-domain'
 import { defineDomain } from '@deepseek-ai/dsh-storage-domain'
@@ -48,15 +49,15 @@ import type {
   Watch,
 } from './contract.js'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /**
      * A Vega delivery: the origin is an external event (a reply, a task result, a relay), not
      * the user. The `webhook` source kind is built into the client of DSH, so the title of the
      * waking row is its "external event received" text (`dsh-client-ui-chat/src/client/locale.ts:67`,
-     * `turn-trigger.ts:65-70`) rather than the "execution requested" text a custom kind would get.
+     * `chat/turn-trigger.ts:65-68`) rather than the "execution requested" text a custom kind would get.
      * `form:'notice'` + `summary`: a non-user source becomes a context node, which Chat renders as
-     * a collapsed notice row (`conversation-nodes/message.ts:96`, `ContextBody.tsx:602-607`), not a
+     * a collapsed notice row (`conversation-nodes/message.ts:96`, `chat/ContextBody.tsx:446-454, 566-570`), not a
      * user bubble.
      */
     webhook: { kind: 'webhook'; provider: string; form: 'notice'; summary: string }

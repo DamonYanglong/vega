@@ -7,6 +7,8 @@ npm run build                                           # 三个包都要先构�
 node packages/dsh-vega/scripts/isolated-drill.mjs        # 退出码 0 即闭环成立，约 20 秒
 ```
 
+最近一次在 **DSH 0.4.0-rc.1** 上的通过记录（2026-12-28，分支 `fix/dsh-0.4-compat`）：15:42:52 开始、15:43:12 通过，约 20 秒，监听 3 个，宿主 stderr 为空。保留的现场另用无头浏览器截图核对过界面（虚构数据，浅色主题）：侧栏「插件」下的 Vega 入口与「工作区」下的 Vega 工作区、对话头部的活动头像、外部事件的折叠行（标题「收到外部事件」）、活动抽屉及其中的任务卡均正常显示。
+
 一条命令在**打包版 DSH 宿主**上走完闭环，全程只用夹具替身和虚构数据：临时目录是整个 `DSH_HOME`，以链接方式装入本包，模型是 `test/fixtures/fake-model/server.mjs`，CLI 是 `test/fixtures/fake-dws/dws`；端口由系统分配，用户的 profile、真实 CLI 与真实模型服务都不读不写。通过的演练自行删除目录，失败的保留现场。
 
 演练步骤与它依赖的设计规则：
@@ -94,6 +96,7 @@ npm run build && npm test -w @vega/core && npm test -w dsh-vega
 |---|---|---|
 | `@deepseek-ai/*` 导入解析到宿主副本 | **是**。`dsh-app-boot` 的 ResolutionRouter 按 bundle 清单 `peerDependencies` 声明的名字，把裸说明符路由到宿主自己的包（同时钩住 CJS `_resolveFilename` 与 ESM 的 `resolveSync`） | `dsh-app-boot/lib/index.js:1718-1722`（`readPeerNames`）、`:2051-2056`、`:2242`（`ResolutionRouter`）、`:2439`（`_resolveFilename` 钩子） |
 | peer 版本与运行时匹配 | `engines.dsh: ^0.3.0-rc.4` 对运行时 `0.3.0-rc.4` 成立（`semver.satisfies(..., { includePrerelease: true })`）；各 peer 声明的版本与宿主一致：cordis 4.2.1、schemastery 3.20.1、dsh-* 0.3.0-rc.4 | `dsh-app-boot/lib/index.js:1423-1446` |
+| 0.4.0-rc.1 复核（2026-12-28） | `engines.dsh: ^0.4.0-rc.1` 对运行时 `0.4.0-rc.1` 成立（同一判定函数实测；`^0.4.0` 不接受 rc.1）；有 `engines.dsh` 时 peer 范围不参与裁决；宿主内 cordis 4.3.0、schemastery 3.21.0，存储域仍依赖 zod 4.6.6 | `dsh-app-boot/src/plugin-compatibility.ts:51-61`（0.4.0-rc.1） |
 | `@vega/core` 依赖 | 原先 `"@vega/core": "*"` 是工作区私有包，pnpm 安装会失败。现已改为**构建时内嵌**：`scripts/bundle-core.mjs` 把 `packages/core/dist/src` 复制到 `dist/core/`，入口优先加载内嵌核心（`test/bundle.test.ts` 守护） | `packages/dsh-vega/src/index.ts`、`scripts/bundle-core.mjs` |
 | 运行时 `zod` | `ports.ts` 运行时 import `zod`，是真实依赖，必须与 `dsh-storage-domain` 依赖的版本一致（4.6.6），否则类型与实例分裂 | `@deepseek-ai/dsh-storage-domain/package.json` |
 | dws 在宿主 PATH 上 | 运行中的 Host 进程 PATH 含用户登录 PATH（含 Homebrew），但 `dwsCommand` 仍建议填绝对路径以防环境差异 | `ps eww <host pid>` 实测 |

@@ -6,7 +6,8 @@ declared in the workspace manifests (`package.json`,
 `packages/core/package.json`, `packages/connectors/package.json`,
 `packages/dsh-vega/package.json`) together with the license each one declares.
 The license values were read from the `license` field of the installed package
-metadata (`node_modules/<name>/package.json`) at the versions resolved by
+metadata (`node_modules/<name>/package.json`, under the workspace root or the
+workspace package that declares it) at the versions resolved by
 `package-lock.json`. Only direct dependencies are listed; the installed
 versions resolve the declared ranges.
 
@@ -25,18 +26,18 @@ local development and test runs.
 
 | Package | Requested | Installed | License |
 | --- | --- | --- | --- |
-| [@deepseek-ai/cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) | ~4.2.1 | 4.2.1 | MIT |
-| [@deepseek-ai/schemastery](https://www.npmjs.com/package/@deepseek-ai/schemastery) | ~3.20.1 | 3.20.1 | MIT |
-| [@deepseek-ai/dsh-agent](https://www.npmjs.com/package/@deepseek-ai/dsh-agent) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-api-session-controller](https://www.npmjs.com/package/@deepseek-ai/dsh-api-session-controller) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-credentials](https://www.npmjs.com/package/@deepseek-ai/dsh-credentials) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-llm](https://www.npmjs.com/package/@deepseek-ai/dsh-llm) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-session](https://www.npmjs.com/package/@deepseek-ai/dsh-session) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-storage](https://www.npmjs.com/package/@deepseek-ai/dsh-storage) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-storage-domain](https://www.npmjs.com/package/@deepseek-ai/dsh-storage-domain) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-subprocess](https://www.npmjs.com/package/@deepseek-ai/dsh-subprocess) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-tools](https://www.npmjs.com/package/@deepseek-ai/dsh-tools) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
-| [@deepseek-ai/dsh-typert-protocol](https://www.npmjs.com/package/@deepseek-ai/dsh-typert-protocol) | ^0.3.0-rc.4 | 0.3.0-rc.4 | MIT |
+| [@deepseek-ai/cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) | ~4.3.0 | 4.3.0 | MIT |
+| [@deepseek-ai/schemastery](https://www.npmjs.com/package/@deepseek-ai/schemastery) | ~3.21.0 | 3.21.0 | MIT |
+| [@deepseek-ai/dsh-agent](https://www.npmjs.com/package/@deepseek-ai/dsh-agent) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-api-session-controller](https://www.npmjs.com/package/@deepseek-ai/dsh-api-session-controller) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-credentials](https://www.npmjs.com/package/@deepseek-ai/dsh-credentials) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-llm](https://www.npmjs.com/package/@deepseek-ai/dsh-llm) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-session](https://www.npmjs.com/package/@deepseek-ai/dsh-session) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-storage](https://www.npmjs.com/package/@deepseek-ai/dsh-storage) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-storage-domain](https://www.npmjs.com/package/@deepseek-ai/dsh-storage-domain) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-subprocess](https://www.npmjs.com/package/@deepseek-ai/dsh-subprocess) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-tools](https://www.npmjs.com/package/@deepseek-ai/dsh-tools) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
+| [@deepseek-ai/dsh-typert-protocol](https://www.npmjs.com/package/@deepseek-ai/dsh-typert-protocol) | ^0.4.0-rc.1 | 0.4.0-rc.1 | MIT |
 
 ## Development and build dependencies
 
@@ -46,10 +47,10 @@ Never shipped in any published artifact.
 | --- | --- | --- | --- | --- |
 | [typescript](https://www.npmjs.com/package/typescript) | 5.8.3 | 5.8.3 | Apache-2.0 | root, `@vega/core`, `@vega/connectors`, `dsh-vega` |
 | [@types/node](https://www.npmjs.com/package/@types/node) | 22.15.30 | 22.15.30 | MIT | root, `@vega/core`, `@vega/connectors`, `dsh-vega` |
-| [@deepseek-ai/dsh-api-gateway](https://www.npmjs.com/package/@deepseek-ai/dsh-api-gateway) | 0.3.0-rc.4 | 0.3.0-rc.4 | MIT | `dsh-vega` |
-| [@deepseek-ai/dsh-session-data](https://www.npmjs.com/package/@deepseek-ai/dsh-session-data) | 0.3.0-rc.4 | 0.3.0-rc.4 | MIT | `dsh-vega` |
-| [@deepseek-ai/dsh-session-store](https://www.npmjs.com/package/@deepseek-ai/dsh-session-store) | 0.3.0-rc.4 | 0.3.0-rc.4 | MIT | `dsh-vega` |
-| [@deepseek-ai/dsh-typert-registry](https://www.npmjs.com/package/@deepseek-ai/dsh-typert-registry) | 0.3.0-rc.4 | 0.3.0-rc.4 | MIT | `dsh-vega` |
+| [@deepseek-ai/dsh-api-gateway](https://www.npmjs.com/package/@deepseek-ai/dsh-api-gateway) | 0.4.0-rc.1 | 0.4.0-rc.1 | MIT | `dsh-vega` |
+| [@deepseek-ai/dsh-session-data](https://www.npmjs.com/package/@deepseek-ai/dsh-session-data) | 0.4.0-rc.1 | 0.4.0-rc.1 | MIT | `dsh-vega` |
+| [@deepseek-ai/dsh-session-store](https://www.npmjs.com/package/@deepseek-ai/dsh-session-store) | 0.4.0-rc.1 | 0.4.0-rc.1 | MIT | `dsh-vega` |
+| [@deepseek-ai/dsh-typert-registry](https://www.npmjs.com/package/@deepseek-ai/dsh-typert-registry) | 0.4.0-rc.1 | 0.4.0-rc.1 | MIT | `dsh-vega` |
 
 The peer packages listed above additionally appear in `devDependencies` of
 `dsh-vega` at the same versions. `dsh-vega` also declares development-time

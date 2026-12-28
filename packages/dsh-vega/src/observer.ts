@@ -4,16 +4,17 @@
  * `VegaRuntime.observeToolExecution`, which lets every running connector
  * extract the outbound actions it knows and register the session bindings.
  *
- * Evidence (DSH 0.3.0-rc.4):
- * - The Bash tool is registered as `bash` (NM/dsh-tool-bash/src/index.ts:489
- *   `name: 'bash'`) with the argument `command` (:498).
+ * Evidence (DSH 0.4.0-rc.1):
+ * - The Bash tool is registered as `bash` (NM/dsh-tool-bash/src/index.ts:478
+ *   `name: 'bash'`) with the argument `command` (:487).
  * - A foreground result is `{ kind:'foreground', cwd, exitCode, signal, timedOut, aborted, timeoutMs, stdout:{text,truncated}, stderr:{…} }`
- *   (index.ts:196-220 `canonicalBashResult`, :486 foreground return); `run_in_background` gives `kind:'background'|'promoted'`
- *   and the send has not completed yet.
- * - `ToolExecution.agent` is the agent that made the call (NM/dsh-tools/src/contracts.ts:262); `Agent.id` is the session id
+ *   (index.ts:186-201 `canonicalBashResult`, :475 and :628 foreground returns); `run_in_background` gives
+ *   `kind:'background'|'promoted'` (:341, :452) and the send has not completed yet.
+ * - `ToolExecution.agent` is the agent that made the call (NM/dsh-tools/src/contracts.ts:269); `Agent.id` is the session id
  *   (NM/dsh-agent/src/types.ts:16-19 "Session-backed Agent identity").
  * - `tools/result` is emitted with `(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>)`
- *   (NM/dsh-tools/src/events.ts:49); a failed result has `isError:true`, carries `content` and no `value`.
+ *   (NM/dsh-tools/src/events.ts:49); a failed result has `isError:true`, carries `content` and no `value`
+ *   (NM/dsh-tools/src/contracts.ts:470-472).
  *
  * @module dsh-vega/observer
  */

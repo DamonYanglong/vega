@@ -712,12 +712,21 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
     sessions: { flush: async () => counters.flush },
   }) as FakeHostCtx
   const agentsService = { list: () => [...agents.values()], get: (id: string) => agents.get(id) }
+  // 工作区视图与 DSH 0.4.0-rc.1 的 Workspace 同形：视图上没有 path，主目录由注册表按 defaultEnvironmentId 读出。
   const workspaceView = (workspace: FakeHost['workspaces'][number]) => ({
-    id: workspace.id, path: workspace.path, title: workspace.title, get sessionIds() { return [...workspace.sessionIds] },
+    id: workspace.id, defaultEnvironmentId: `env-${workspace.id}`, title: workspace.title, get sessionIds() { return [...workspace.sessionIds] },
     async attachSession(sessionId: string) { if (!workspace.sessionIds.includes(sessionId)) workspace.sessionIds.push(sessionId) },
   })
   const workspaceRegistry = {
     archivedSessionIds: archived,
+    // 每个假工作区只有一个默认环境，它的主目录就是创建时给出的目录；未知环境与真实宿主一样抛错。
+    environments: {
+      mainDirectory(id: string) {
+        const workspace = workspaces.find(item => `env-${item.id}` === id)
+        if (!workspace) throw new Error(`unknown environment ${id}`)
+        return workspace.path
+      },
+    },
     async resolveByPath(path: string) { return workspaces.find(workspace => workspace.path === path) && workspaceView(workspaces.find(workspace => workspace.path === path)!) },
     async create(path: string, title?: string) {
       const workspace = { id: `ws-${workspaces.length + 1}`, path, title, sessionIds: [] as string[] }
