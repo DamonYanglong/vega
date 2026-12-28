@@ -174,7 +174,7 @@ const dingCss = `
   .vg-ding-start .vg-wrap{padding:calc(var(--dsh-frame-top-clearance,0px) + clamp(24px,6vh,76px)) 22px 36px}
   .vg-ding-start .vg-head{display:grid;gap:9px}
   .vg-ding-start h1{font-size:clamp(21px,5cqi,26px)}
-  .vg-ding-start .vg-star{height:28px;width:28px}
+  .vg-ding-start .vg-logo{height:28px;width:28px}
   .vg-ding .vg-ding-body{display:grid;gap:16px;margin-top:16px;grid-template-columns:minmax(0,1fr)}
   .vg-ding :is(.vg-list,.vg-notice){margin:0}
   .vg-ding .vg-list{overflow:hidden}
@@ -383,7 +383,7 @@ function DingPage({ ctx, t, generation, first, next, back, close }) {
     h('div', { className: 'vg-wrap' },
       h('header', { className: 'vg-head' },
         h('div', { className: 'vg-flex vg-apart' },
-          first ? h('div', { className: 'vg-flex' }, h('span', { className: 'vg-star' }, h(Icon)), h('strong', null, t('name')))
+          first ? h('div', { className: 'vg-flex' }, h('span', { className: 'vg-logo' }, h(Icon)), h('strong', null, t('name')))
             : button(t('flowBack'), back, false, 'vg-quiet'),
           h('div', { className: 'vg-flex' },
             button(t('refresh'), () => submit(), busy || offline, 'vg-quiet'),
