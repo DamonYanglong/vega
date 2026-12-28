@@ -4,9 +4,12 @@
  * the main conversation and of the task sessions, and handles progress, turns
  * and continuations of the tasks in order.
  *
- * Mechanics (DSH 0.3.0-rc.4):
+ * Mechanics (DSH 0.4.0-rc.1):
  * - Creating a session: `sessionController.create({ sessionId, cwd })` → `resolveAgent(sessionId)`;
  *   registering the workspace: `workspaceRegistry.resolveByPath(cwd) ?? create(cwd, title)` → `attachSession`.
+ *   A workspace owns an environment and has no `path` (dsh-workspace/src/types.ts:180-237): its directory
+ *   is read with `workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)`
+ *   (dsh-workspace/src/environments.ts:163).
  *   The title goes through `sessionTitle.rename`; pinning is left to the user.
  * - The persona and the tools act on the agent of the Vega conversation only: both the creation
  *   event and the reuse path register idempotently on `agent.ctx` (`systemPrompt.section` /
@@ -115,7 +118,8 @@ export interface DotAgentContext {
 
 export interface DotWorkspace {
     readonly title?: string
-    readonly path?: string
+    /** Names the environment whose first resource is the directory the workspace starts in (since DSH 0.4.0). */
+    readonly defaultEnvironmentId?: string
     setTitle?(title: string): Promise<void>
     readonly id: string
     /** The sessions registered (a getter of the real Workspace). */
@@ -135,6 +139,8 @@ export interface DotHostServices {
         readonly archivedSessionIds?: readonly string[]
         resolveByPath(path: string): Promise<DotWorkspace | undefined>
         create(path: string, title?: string): Promise<DotWorkspace>
+        /** Reads the directory an environment starts in (since DSH 0.4.0); rejects an unknown id. */
+        environments?: { mainDirectory(id: string): string }
     }
     sessionTitle?: {
         get?(session: DotAgent['session']): { readonly title: string } | undefined
@@ -266,6 +272,20 @@ async function joinWorkspace(deps: DotDeps, sessionId: string, cwd: string): Pro
 }
 
 /**
+ * The directory a workspace starts in. Since DSH 0.4.0 a workspace owns an environment instead of naming a
+ * directory, so the registry reads it from that environment; `undefined` when the host does not tell.
+ */
+function mainDirectory(services: DotHostServices, workspace: DotWorkspace | undefined): string | undefined {
+    const id = workspace?.defaultEnvironmentId
+    if (id === undefined) return undefined
+    try {
+        return services.workspaceRegistry?.environments?.mainDirectory(id)
+    } catch {
+        return undefined
+    }
+}
+
+/**
  * Finds or creates the Vega conversation. A recorded session that cannot be activated (deleted, …) is dropped and recreated.
  * @returns The session id and whether it was created; `undefined` without a service that creates sessions.
  */
@@ -290,7 +310,8 @@ export async function ensureDotSession(deps: DotDeps): Promise<{ sessionId: stri
                     }
                 } catch { log.warn('%s', 'vega.dot: failed to update the title of the main session') }
                 try {
-                    if (cwd === DEFAULT_DOT_CONFIG.cwd && workspace?.path === cwd && workspace.title === LEGACY_DOT_TITLE) {
+                    if (workspace !== undefined && cwd === DEFAULT_DOT_CONFIG.cwd &&
+                        mainDirectory(services, workspace) === cwd && workspace.title === LEGACY_DOT_TITLE) {
                         await workspace.setTitle?.(DOT_TITLE)
                     }
                 } catch { log.warn('%s', 'vega.dot: failed to update the title of the dedicated workspace') }

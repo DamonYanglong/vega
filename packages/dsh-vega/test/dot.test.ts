@@ -543,10 +543,13 @@ test('升级只改原主对话的旧默认标题，保留自定义标题和一�
   const old = 'Vega（织女）'
   let current = old
   let workspaceTitle = old
+  let mainDirectory = join(h.cwd, 'other')
   let writes = 0
-  const workspace = { id: 'ws-default', path: join(h.cwd, 'other'), get title() { return workspaceTitle }, sessionIds: [sessionId],
+  // 与 DSH 0.4.0-rc.1 的 Workspace 同形：视图上没有 path，主目录由注册表按 defaultEnvironmentId 给出。
+  const workspace = { id: 'ws-default', defaultEnvironmentId: 'env-default', get title() { return workspaceTitle }, sessionIds: [sessionId],
     async attachSession() { assert.fail() }, async setTitle(next: string) { writes++; workspaceTitle = next } }
   h.deps.services.workspaceRegistry!.resolveByPath = async () => workspace
+  Object.assign(h.deps.services.workspaceRegistry!, { environments: { mainDirectory: (id: string) => { assert.equal(id, 'env-default'); return mainDirectory } } })
   Object.assign(h.deps.services.sessionTitle!, {
     get: () => ({ title: current }),
     rename: (s: { id: string }, title: string) => { assert.equal(s.id, sessionId); writes++; current = title },
@@ -559,8 +562,8 @@ test('升级只改原主对话的旧默认标题，保留自定义标题和一�
   try {
     DEFAULT_DOT_CONFIG.cwd = h.cwd
     await ensureDotSession(h.deps)
-    assert.equal(workspaceTitle, old, '专属路径指向其他目录时不改工作区标题')
-    workspace.path = h.cwd
+    assert.equal(workspaceTitle, old, '专属工作区的主目录指向其他目录时不改工作区标题')
+    mainDirectory = h.cwd
     await ensureDotSession(h.deps)
     assert.equal(workspaceTitle, 'Vega')
     assert.equal(current, '我的专属助理')
