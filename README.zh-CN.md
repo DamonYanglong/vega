@@ -41,7 +41,7 @@ Vega 以个人助理模式工作：外部渠道（钉钉单聊与群聊、Multic
 
 ## 在哪里看结果
 
-- [Multica 个人通知与派工验收](packages/dsh-vega/docs/使用指南.md#multica-派工与验收) 需先在设置页把 Multica 卡片点开（渠道默认关闭）。渠道开启后，个人收件箱通知默认接收；显式配置 `multicaInboxEnabled: false` 只单独关闭收件箱，派工跟踪仍然保留。Vega 从接入时起按工单合并新通知，即使 Multica 客户端自动标记已读也会处理。已找到对应派工会话的进展、交付评论与有效期内同工单后续评论均直接回到原任务会话，不再重复投入 Vega 主对话；仅无关联工单的个人通知在 Vega 主对话汇总。
+- [Multica 个人通知与派工验收](packages/dsh-vega/docs/使用指南.md#multica-派工与验收) 渠道默认开启，可在设置页的 Multica 卡片上关闭（或显式配置 `multicaEnabled: false`）；没装 Multica CLI 时卡片提示安装命令，Vega 对话收到一次提醒。渠道开启后，个人收件箱通知默认接收；显式配置 `multicaInboxEnabled: false` 只单独关闭收件箱，派工跟踪仍然保留。Vega 从接入时起按工单合并新通知，即使 Multica 客户端自动标记已读也会处理。已找到对应派工会话的进展、交付评论与有效期内同工单后续评论均直接回到原任务会话，不再重复投入 Vega 主对话；仅无关联工单的个人通知在 Vega 主对话汇总。
 - [自定义来源](docs/SOURCES.md) 介绍通过 JSONL 或 `EventConnector` 接入构建结果等事件，用 `vega_waiting` 让结果回到当前会话。自定义来源需单独配置。
 - [插件说明](packages/dsh-vega/docs/DETAIL.md) 列出回信匹配、侧栏归属、数据留存和旧配置兼容行为。
 

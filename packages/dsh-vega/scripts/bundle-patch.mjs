@@ -20,9 +20,9 @@ if (base.split(anchor).length !== 2 || base.includes('activitySessionIds')) {
 function localTemplate(current) {
   let template = base
   for (const key of ['multicaEnabled', 'gitlabEnabled']) {
-    if (current.split('\n').includes('        ' + key + ': true')) {
-      template = template.replace('        ' + key + ': false', '        ' + key + ': true')
-    }
+    // The local build keeps the value it has, on or off, whatever the template default is.
+    const local = current.match(new RegExp('^        ' + key + ': (true|false)$', 'm'))
+    if (local) template = template.replace(new RegExp('^        ' + key + ': (?:true|false)$', 'm'), '        ' + key + ': ' + local[1])
   }
   const busyMatch = current.match(/^        busyDelivery: (follow-dsh|steer|wait-idle|queue)$/m)
   if (busyMatch) {

@@ -23,7 +23,7 @@ import { createVegaPlugin, DEFAULT_PLUGIN_CONFIG, type HostStatus, type PluginCo
 import { listTargets, sidebarFor, type Target } from '../src/activity.js'
 import type { SettingsView } from '../src/settings.js'
 import type { WaitRow } from '../src/host.js'
-import { bashExec, bashForegroundResult, fakeHost, ownerTurn, textOf, FakeStorageDomain, type FakeHost, type FakeHostAgent } from './helpers.js'
+import { bashExec, bashForegroundResult, fakeHost, hermeticMultica, ownerTurn, textOf, FakeStorageDomain, type FakeHost, type FakeHostAgent } from './helpers.js'
 
 const MINUTE = 60_000
 const STALE = { ok: false, error: '这条记录已处理或已过期，请刷新。' }
@@ -66,7 +66,7 @@ interface PanelOptions {
   dependencies?: VegaPluginDependencies
 }
 
-/** Applies the real plugin to a fake host with the gateway mounted. The CLI is off, so nothing leaves the host. */
+/** Applies the real plugin to a fake host with the gateway mounted. The CLI is off, so nothing leaves the host; Multica runs on the hermetic stand-in of `helpers.ts`. */
 async function panel(t: TestContext, options: PanelOptions = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'vega-panel-'))
   const now = Date.now()
@@ -74,7 +74,7 @@ async function panel(t: TestContext, options: PanelOptions = {}) {
     { id: 'session-owner', title: '结账页折扣计算', cwd: '/work/checkout', events: ownerTurn('帮我把结账页的折扣算好', now - 40 * MINUTE) },
   ] })
   t.after(async () => { await host.dispose(); await rm(cwd, { recursive: true, force: true }) })
-  await createVegaPlugin(options.dependencies).apply(host.ctx as unknown as Context, {
+  await createVegaPlugin({ ...hermeticMultica(), ...options.dependencies }).apply(host.ctx as unknown as Context, {
     ...DEFAULT_PLUGIN_CONFIG, connectionMode: 'configured', dwsEnabled: false, ...options.config,
     listen: { ...DEFAULT_PLUGIN_CONFIG.listen, ...options.config?.listen },
     dot: { ...DEFAULT_PLUGIN_CONFIG.dot, cwd, ...options.config?.dot },
@@ -407,7 +407,7 @@ test('the settings and the connection are read and changed through the panel; a 
   assert.deepEqual([connection.sessions, connection.waiting], [[], []])
 })
 
-test('the card is the one switch of a connector: a saved setting does not open one, the switch of the card does and reads the local profile then', async t => {
+test('the card is the one switch of a connector: Multica is on by default and reads the local profile once at start, a saved setting moves nothing, the card switches it off and on', async t => {
   const read: string[] = []
   const workspaceId = '11111111-2222-4333-8444-555555555555'
   const client: MulticaClient = {
@@ -421,18 +421,18 @@ test('the card is the one switch of a connector: a saved setting does not open o
   type Toggle = { action: 'toggle'; id: string; enabled: boolean }
   const cards = async (command?: Toggle) =>
     open(await host.call<Reply<{ connectors: ConnectorCard[] }>>({ mode: 'connectors', ...(command ? { command } : {}) })).connectors.map(card => [card.id, card.enabled, card.switchable])
-  const before = [['dingtalk', false, false], ['gitlab', false, true], ['multica', false, true]]
-  assert.deepEqual(await cards(), before, 'the DingTalk account is bound in the connection panel; the other two cards carry the switch')
+  const before = [['dingtalk', false, false], ['gitlab', false, true], ['multica', true, true]]
+  assert.deepEqual([read, await cards()], [['multica'], before], 'Multica is on by default and has read the profile once; the DingTalk account is bound in the connection panel')
   // Saving settings never switches a connector: the form has no connector switch any more, and the cards do not move.
   const current = open(await host.call<Reply<{ settings: SettingsView }>>({ mode: 'settings' })).settings
   const saved = open(await host.call<Reply<{ settings: SettingsView }>>({ mode: 'settings', command: { action: 'save', revision: current.revision, fastModel: '', busyDelivery: 'steer' } }))
   assert.equal(saved.settings.busyDelivery, 'steer')
-  assert.deepEqual([read, await cards()], [[], before])
+  assert.deepEqual([read, await cards()], [['multica'], before])
   assert.equal((await host.call<Reply>({ mode: 'connectors', command: { action: 'toggle', id: 'dingtalk', enabled: true } })).ok, false)
-  const on = await cards({ action: 'toggle', id: 'multica', enabled: true })
-  assert.deepEqual([read, on.find(([id]) => id === 'multica')], [['multica'], ['multica', true, true]])
   const off = await cards({ action: 'toggle', id: 'multica', enabled: false })
   assert.deepEqual([read, off.find(([id]) => id === 'multica')], [['multica'], ['multica', false, true]])
+  const on = await cards({ action: 'toggle', id: 'multica', enabled: true })
+  assert.deepEqual([read, on.find(([id]) => id === 'multica')], [['multica', 'multica'], ['multica', true, true]])
 })
 
 test('a GitLab flag an older build saved still seeds the connector after a restart, and no path writes one any more', async t => {

@@ -17,7 +17,7 @@ import type { Task } from '../src/contract.js'
 import { DELEGATION_LINE } from '../src/adapter/ownerTurn.js'
 import { DOT_TITLE } from '../src/dot.js'
 import { createVegaPlugin, DEFAULT_PLUGIN_CONFIG, type HostStatus, type PluginConfig, type VegaPluginDependencies } from '../src/plugin.js'
-import { bashExec, bashForegroundResult, fakeHost, ownerTurn, textOf, wokenTurn, type FakeHost, type FakeHostAgent } from './helpers.js'
+import { bashExec, bashForegroundResult, fakeHost, hermeticMultica, ownerTurn, textOf, wokenTurn, type FakeHost, type FakeHostAgent } from './helpers.js'
 
 const NOW = Date.UTC(2026, 11, 23, 1, 0, 0)
 const MINUTE = 60_000
@@ -41,7 +41,7 @@ interface FixtureOptions {
   host?: FakeHost
 }
 
-/** Applies the plugin to a fake host. By default the CLI is off, so nothing leaves the host and no account is needed. */
+/** Applies the plugin to a fake host. By default the DingTalk CLI is off and Multica runs on the hermetic stand-in of `helpers.ts`. */
 async function fixture(t: TestContext, options: FixtureOptions = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'vega-plugin-'))
   const host = options.host ?? fakeHost()
@@ -51,7 +51,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     listen: { ...DEFAULT_PLUGIN_CONFIG.listen, ...options.config?.listen },
     dot: { ...DEFAULT_PLUGIN_CONFIG.dot, cwd, ...options.config?.dot },
   }
-  const plugin = createVegaPlugin(options.dependencies)
+  const plugin = createVegaPlugin({ ...hermeticMultica(), ...options.dependencies })
   await plugin.apply(host.ctx as unknown as Context, config)
   return { host, plugin, config, cwd }
 }
@@ -88,12 +88,13 @@ const event = (overrides: Partial<VegaEvent> = {}): VegaEvent => ({
   ...overrides,
 })
 
-test('a fresh install binds no account: no CLI runs, nothing listens, and the Vega conversation waits for the connection choice', async t => {
-  const { host } = await fixture(t, { config: { connectionMode: 'managed', dwsEnabled: true }, host: fakeHost({ sessions: [{ id: 'session-reader', title: '阅读状态' }] }) })
+test('a fresh install binds no DingTalk account: no CLI runs, nothing listens, and the Vega conversation waits for the connection choice; Multica is on by default and says so when its CLI is missing', async t => {
+  // No personal Multica profile on this machine: the channel that is on by default reports the missing CLI and how to install it.
+  const { host } = await fixture(t, { config: { connectionMode: 'managed', dwsEnabled: true }, host: fakeHost({ sessions: [{ id: 'session-reader', title: '阅读状态' }] }),
+    dependencies: { multicaClient: async () => undefined } })
   assert.deepEqual(host.ctx.registeredTools.map(tool => tool.name), PORTABLE_TOOLS)
   assert.deepEqual(host.spawns, [], 'the account is not probed before the owner binds it')
   assert.deepEqual(host.created, [], 'the Vega conversation opens after the connection choice')
-  assert.equal(host.ctx.listeners.has('tools/result'), false, 'no connector is enabled, so no tool receipt is read')
   assert.deepEqual(host.injected, ['typertGateway'])
   assert.equal(host.panelMounted(), true)
 
@@ -101,7 +102,10 @@ test('a fresh install binds no account: no CLI runs, nothing listens, and the Ve
   assert.equal(snapshot.running, true)
   assert.equal(snapshot.error, undefined)
   assert.equal(snapshot.dotSessionId, undefined)
-  assert.deepEqual(snapshot.connectors.map(card => [card.id, card.enabled, card.state]), [['dingtalk', false, 'idle'], ['gitlab', false, 'idle'], ['multica', false, 'idle']])
+  assert.deepEqual(snapshot.connectors.map(card => [card.id, card.enabled, card.state]), [['dingtalk', false, 'idle'], ['gitlab', false, 'idle'], ['multica', true, 'suspended']])
+  const multica = snapshot.connectors.find(card => card.id === 'multica')!
+  assert.deepEqual([multica.switchable, multica.report?.status, multica.code], [true, 'missing-binary', 'CONNECTOR_MISSING_BINARY'])
+  assert.match(multica.report?.installHint ?? '', /Install the Multica CLI/)
   assert.ok(host.ctx.logger.entries.some(entry => entry.level === 'info' && entry.text.includes('vega started')))
 })
 
@@ -382,7 +386,9 @@ test('Config schema: an empty input gives the defaults, a partial input is compl
   assert.equal(defaults.fastModel, '')
   expectLine('busyDelivery', 'follow-dsh')
   expectLine('gitlabEnabled', 'false')
-  expectLine('multicaEnabled', 'false')
+  // Multica is on by default: the template says so, and the schema defaults to the same value.
+  expectLine('multicaEnabled', 'true')
+  assert.equal(defaults.multicaEnabled, true)
   // The inbox of Multica follows the connector: the default stays unset, so an explicit false is the only way to turn it off.
   assert.equal('multicaInboxEnabled' in defaults, false)
   assert.doesNotMatch(yml, /^\s*multicaInboxEnabled:/m, 'cordis.patch.yml ships no multicaInboxEnabled default')

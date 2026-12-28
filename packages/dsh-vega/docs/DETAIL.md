@@ -13,7 +13,7 @@ Vega 在 DeepSeek Harness（DSH）里提供一个常驻对话。你可以交代�
 
 ## Multica 个人通知与派工
 
-在 **活动 → 设置** 的 Multica 卡片上点「开启」，详见[使用指南](使用指南.md#multica-派工与验收)；插件配置里的 `multicaEnabled` 只在卡片上还没有记录时作为初始值。你在 DSH 原会话授权派工后，Vega 根据单条前台命令的 JSON 回执核对工作区、工单和负责人。支持创建时指定负责人、`assign` 和显式指定负责人的 `update`。后两者可带 `--no-start`。已知的 AME 记忆上下文不会遮挡本轮本人输入，也不能代替本人授权。
+Multica 渠道默认开启，不需要在卡片上操作；没装 Multica CLI 时卡片提示安装命令，Vega 对话收到一次提醒，不需要时在 **活动 → 设置** 的 Multica 卡片上关掉。详见[使用指南](使用指南.md#multica-派工与验收)；插件配置里的 `multicaEnabled` 只在卡片上还没有记录时作为初始值。你在 DSH 原会话授权派工后，Vega 根据单条前台命令的 JSON 回执核对工作区、工单和负责人。支持创建时指定负责人、`assign` 和显式指定负责人的 `update`。后两者可带 `--no-start`。已知的 AME 记忆上下文不会遮挡本轮本人输入，也不能代替本人授权。
 
 打开「活动」核对工单号。交付时，原会话模型会读到工单号、最近执行结果和相关评论摘录，按原验收标准核查证据。只开派工跟踪时，没有活动工单就不连接工作区。
 
@@ -35,7 +35,7 @@ Vega 在 DeepSeek Harness（DSH）里提供一个常驻对话。你可以交代�
 - **开启**时才读取本机对应工具的登录（GitLab 读 `glab`，Multica 读默认个人配置），读到后用该账号重建连接器再启动；未就绪则挂起，卡片给出命令，主对话收到一次提醒。
 - **关闭**后停止该渠道，不再读取它的登录。选择由内核保存在 `connector-enabled:v1`，重启后保持，并优先于初始值。
 - **初始值**：插件配置的 `gitlabEnabled`、`multicaEnabled` 和旧设置页留下的 GitLab 选择，只在卡片上还没有记录时生效。设置表单不再单独放 GitLab 通知下拉，保存设置也不会打开或关闭任何连接器。
-- **默认状态**：Multica 默认关闭，首次使用点一次「开启」。
+- **默认状态**：Multica 默认开启（插件配置 `multicaEnabled` 默认 `true`），每次启动都会读取本机 Multica 登录；没装 CLI 时卡片提示安装，主对话收到一次提醒，可在卡片上关闭。GitLab 默认关闭，首次使用点一次「开启」。
 
 ## 回信怎样回到工作会话
 
@@ -94,7 +94,7 @@ Vega 在 DeepSeek Harness（DSH）里提供一个常驻对话。你可以交代�
 | `busyDelivery` | `follow-dsh` | 目标会话繁忙时的投递方式：`follow-dsh` 跟随 DSH 的 `busyEnter` 设置，`steer` 下一步插话，`wait-idle` 等会话空闲再开新回合，`queue` 宿主排队。 |
 | `fastModel` | 空 | 路由判断与召回标签卡使用的快速模型：留空自动优选当前供应商的 flash 模型（low 推理档位），`off` 保持主模型，或填 `provider:model` 指定。 |
 | `gitlabEnabled` | `false` | GitLab 渠道的初始值：设置页的卡片上还没有开启或关闭的记录时生效。 |
-| `multicaEnabled` | `false` | Multica 渠道的初始值，规则同上。开启后使用默认个人 Multica CLI 身份跟进从 DSH 派出的工单。 |
+| `multicaEnabled` | `true` | Multica 渠道的初始值，规则同上。开启后使用默认个人 Multica CLI 身份跟进从 DSH 派出的工单；要默认关闭显式写 `false`。 |
 | `multicaInboxEnabled` | 跟随 Multica 卡片 | Multica 渠道开启时个人收件箱默认开启；显式设为 `false` 只单独关闭个人收件箱，派工跟踪仍然保留。 |
 | `dot.enabled` / `dot.cwd` | `true` / `~/.dsh/vega` | 主对话开关与默认工作目录，支持 `~/`。 |
 | `dot.activitySessionIds` | `[]` | 默认专属工作区中明确收纳的手工会话，最多 128 项，排除主对话、已登记任务和归档会话。 |

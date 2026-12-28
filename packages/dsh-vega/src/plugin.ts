@@ -93,7 +93,7 @@ export interface PluginConfig {
 export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
   connectionMode: 'managed',
   dwsEnabled: true,
-  multicaEnabled: false,
+  multicaEnabled: true,
   gitlabEnabled: false,
   fastModel: '',
   busyDelivery: 'follow-dsh',
@@ -117,7 +117,7 @@ export function createConfigSchema(s: Schemastery.Static = z): z<PluginConfig> {
   return s.object({
     connectionMode: s.union([s.const('managed'), s.const('configured')]).default('managed'),
     dwsEnabled: s.boolean().default(true),
-    multicaEnabled: s.boolean().default(false),
+    multicaEnabled: s.boolean().default(true),
     // No default: unset follows the connector, and only an explicit false turns the personal inbox off.
     multicaInboxEnabled: s.boolean(),
     gitlabEnabled: s.boolean().default(false),
@@ -202,6 +202,8 @@ export interface VegaPluginDependencies {
   /** Connectors built by the code that runs the plugin (a local stream, a test double). Neither a config file nor a message can name a module. */
   connectors?: readonly EventConnector[]
   multicaClient?: typeof multicaClient
+  /** Path of the personal Multica profile the placeholder probe reads; default `~/.multica/config.json`. Tests and isolated drills name a path of their own. */
+  multicaConfigPath?: string
   gitlabClient?: typeof createGitLabClient
   /** Factory of the connector catalog, default `createConnectorCatalog`. */
   connectorCatalog?: typeof createConnectorCatalog
@@ -631,6 +633,7 @@ export function createVegaPlugin(dependencies: VegaPluginDependencies = {}): Veg
         multicaInbox: config.multicaInboxEnabled !== false,
         gitlabClient: dependencies.gitlabClient,
         multicaClient: dependencies.multicaClient,
+        multicaConfigPath: dependencies.multicaConfigPath,
         commandTimeoutMs: config.commandTimeoutMs,
         runtime: adapter.ports,
         ingest: (_connector, event) => stack.pipeline.ingest(event),

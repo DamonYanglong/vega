@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineReport } from '@vega/core'
 import type { ConnectorRuntimeContext, EventConnector, SessionBinding } from '@vega/core'
 import { createVegaPlugin, DEFAULT_PLUGIN_CONFIG, type HostStatus, type PluginConfig, type VegaPluginDependencies } from '../src/plugin.js'
-import { bashExec, bashForegroundResult, fakeHost, ownerTurn, textOf, type FakeHost, type FakeHostAgent, type FakeHostSession } from './helpers.js'
+import { bashExec, bashForegroundResult, fakeHost, hermeticMultica, ownerTurn, textOf, type FakeHost, type FakeHostAgent, type FakeHostSession } from './helpers.js'
 
 const NOW = Date.UTC(2026, 11, 23, 1, 0, 0)
 const MINUTE = 60_000
@@ -61,7 +61,7 @@ function probeConnector(): EventConnector {
   }
 }
 
-async function apply(host: FakeHost, path: string, replay: boolean, t: TestContext, dependencies: VegaPluginDependencies = { connectors: [probeConnector()] }) {
+async function apply(host: FakeHost, path: string, replay: boolean, t: TestContext, dependencies: VegaPluginDependencies = { ...hermeticMultica(), connectors: [probeConnector()] }) {
   const cwd = await mkdtemp(join(tmpdir(), 'vega-source-'))
   t.after(async () => { await host.dispose(); await rm(cwd, { recursive: true, force: true }) })
   const config: PluginConfig = {
@@ -199,7 +199,7 @@ test('a stream id out of shape is refused before the file is read', async t => {
     (async () => {
       const cwd = await mkdtemp(join(tmpdir(), 'vega-source-'))
       t.after(() => rm(cwd, { recursive: true, force: true }))
-      await createVegaPlugin().apply(host.ctx as unknown as Context, {
+      await createVegaPlugin(hermeticMultica()).apply(host.ctx as unknown as Context, {
         ...DEFAULT_PLUGIN_CONFIG, connectionMode: 'configured', dwsEnabled: false,
         jsonlSources: [{ id: 'Build_Stream', partition: 'demo-owner', path: '/fictional/events.jsonl' }], dot: { ...DEFAULT_PLUGIN_CONFIG.dot, cwd },
       })
