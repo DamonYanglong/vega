@@ -293,7 +293,7 @@ const TOOLS: readonly PortableTool[] = [
   {
     name: 'vega_handoff',
     write: true,
-    description: 'Open a new visible working session in the same workspace and hand the current work over to it. The new session inherits the directory and the model of this session, starts with the brief below, and takes over every open wait, thread, issue and merge request of this session. Only in the turn the owner typed. Use it when the owner asks for a new session, a fresh context or a hand-over; not for a small subtask that reports back here.',
+    description: 'Open a new visible working session in the same workspace and hand the current work over to it. The new session inherits the directory of this session and runs on the host\'s default model, starts with the brief below, and takes over every open wait, thread, issue and merge request of this session. Only in the turn the owner typed. Use it when the owner asks for a new session, a fresh context or a hand-over; not for a small subtask that reports back here.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -313,7 +313,7 @@ const TOOLS: readonly PortableTool[] = [
       }
       const result = await deps.handoff.executeHandoff({ sessionId: context.sessionId, ...(context.execToken ? { execToken: context.execToken } : {}), title, brief, ...(cwd ? { cwd } : {}) })
       return {
-        ok: true, sessionId: result.sessionId, workspaceTitle: result.workspaceTitle, title: result.title, cwd: result.cwd, model: result.model, transferred: result.transferred,
+        ok: true, sessionId: result.sessionId, workspaceTitle: result.workspaceTitle, title: result.title, cwd: result.cwd, transferred: result.transferred,
         message: `Created "${result.title}" in workspace "${result.workspaceTitle}".${result.transferred ? ` ${result.transferred} open wait(s) moved to it.` : ''} The new session has started with the brief.`,
       }
     },
@@ -367,4 +367,3 @@ export class PortableToolbox {
     }
   }
 }
-

@@ -24,7 +24,10 @@ interface Entry { type: string; seq?: number; time?: number; data?: unknown }
 interface Agent {
   id: string
   session: { id: string; seq: number; readEvents(from: number, to?: number): Promise<readonly Entry[]> }
-  model: { current(): { provider: string; model: string; reasoningEffort?: string } }
+  model: {
+    current(): { provider: string; model: string; reasoningEffort?: string }
+    select?(selection: { provider: string; model: string }): void
+  }
 }
 
 /** The host as the adapter sees it: a session directory, session event logs, a model service and a delivery recorder. */
@@ -45,8 +48,13 @@ function host() {
       { type: 'user/message', seq: 2, time: NOW, data: { role: 'user', source: { kind: 'webhook', provider: 'vega', form: 'notice', summary: 'x' }, content: [{ type: 'text', text: '[VEGA INBOUND ...]' }] } },
     ],
   }
+  // Every model selection a test agent receives: the adapter must leave the model of a new session to the host.
+  const selections: Array<{ id: string; selection: { provider: string; model: string } }> = []
   const agentOf = (id: string): Agent => ({
-    id, model: { current: () => ({ provider: 'active', model: 'selected', reasoningEffort: 'high' }) },
+    id, model: {
+      current: () => ({ provider: 'active', model: 'selected', reasoningEffort: 'high' }),
+      select: (selection: { provider: string; model: string }) => { selections.push({ id, selection }) },
+    },
     session: { id, get seq() { return (events[id] ?? []).length }, readEvents: async (from, to) => (events[id] ?? []).slice(from, to) },
   })
   const agents: Record<string, Agent> = Object.fromEntries(Object.keys(events).map(id => [id, agentOf(id)]))
@@ -105,7 +113,7 @@ function host() {
     secret: () => new Uint8Array(32).fill(7),
     log: () => {},
   }
-  return { ctx: new Context(), services: services as unknown as HarnessAdapterServices, hostPorts, tables, delivered, created, agents }
+  return { ctx: new Context(), services: services as unknown as HarnessAdapterServices, hostPorts, tables, delivered, created, agents, selections }
 }
 
 /** The host model service with one scripted answer; the kernel reaches it only through the adapter. */
@@ -222,10 +230,11 @@ test('a visible session is created in its workspace and starts with the brief as
   const attachSession = async () => undefined
   h.services.workspaceRegistry = { archivedSessionIds: [], resolveByPath: async () => undefined, create: async () => ({ title: 'checkout', sessionIds: [], attachSession }) }
   const adapter = createHarnessAdapter({ ctx: h.ctx, services: h.services, host: h.hostPorts, anchorSession: async () => ANCHOR })
-  const created = await adapter.ports.sessions.createVisibleSession!({ title: '折扣联调跟进', cwd: '/work/checkout', model: 'provider-x:model-x', openingText: '[VEGA HANDOFF]', parentId: 'sess-owner' })
+  const created = await adapter.ports.sessions.createVisibleSession!({ title: '折扣联调跟进', cwd: '/work/checkout', openingText: '[VEGA HANDOFF]', parentId: 'sess-owner' })
   assert.match(created.sessionId, /^session-[0-9a-f-]{36}$/)
   assert.equal(created.workspaceTitle, 'checkout')
   assert.deepEqual(h.created, [{ sessionId: created.sessionId, cwd: '/work/checkout' }])
+  assert.deepEqual(h.selections, [], 'Vega selects no model for the new session: the host starts it on the default model')
   assert.deepEqual(h.delivered.map(item => [item.sessionId, item.message.text, item.message.meta.source, item.options]), [[created.sessionId, '[VEGA HANDOFF]', 'vega', { wake: true }]])
 })
 

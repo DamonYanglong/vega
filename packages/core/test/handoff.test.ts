@@ -1,8 +1,9 @@
 /**
  * Handoff: the owner's own turn opens a visible session that inherits the
- * workspace directory and the model, starts with an English frame around
- * the owner's brief and takes over every active binding. Outside the
- * owner's turn nothing is created. All identifiers and names are fictional.
+ * workspace directory and leaves its model to the host, starts with an
+ * English frame around the owner's brief and takes over every active
+ * binding. Outside the owner's turn nothing is created. All identifiers and
+ * names are fictional.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -42,7 +43,7 @@ function setup(options: SetupOptions = {}) {
 
 const request: HandoffRequest = { sessionId: WORK, execToken: 'owner', title: '折扣联调跟进', brief: '目标：完成结账页折扣计算。\n已定：演示改到周五。\n下一步：等 Alice 确认联调时间，然后跑 acme/checkout!42 的流水线。' }
 
-test('executeHandoff_VisibleSession_InheritsModelAndTransfersAllBindings', async () => {
+test('executeHandoff_VisibleSession_KeepsDirectoryAndTransfersAllBindings', async () => {
   const { kernel, service, created } = setup()
   const now = () => kernel.ports.now()
   const table = await kernel.ports.storage.table<SessionBinding>('bindings')
@@ -56,10 +57,11 @@ test('executeHandoff_VisibleSession_InheritsModelAndTransfersAllBindings', async
 
   const result = await service.executeHandoff(request)
 
-  // Visible in the session tree, same workspace, same directory, same model; the envelope is its first message.
+  // Visible in the session tree, same workspace and directory; the model is left to the host, which starts the
+  // session on its default model even when the source session records another one; the envelope is its first message.
   assert.equal(created.length, 1)
-  assert.deepEqual(created[0], { title: '折扣联调跟进', cwd: '/work/checkout', openingText: result.openingText, parentId: WORK, workspaceTitle: 'checkout', model: 'model-primary' })
-  assert.deepEqual(result, { sessionId: NEW, workspaceTitle: 'checkout', title: '折扣联调跟进', cwd: '/work/checkout', model: 'model-primary', transferred: 3, openingText: result.openingText })
+  assert.deepEqual(created[0], { title: '折扣联调跟进', cwd: '/work/checkout', openingText: result.openingText, parentId: WORK, workspaceTitle: 'checkout' })
+  assert.deepEqual(result, { sessionId: NEW, workspaceTitle: 'checkout', title: '折扣联调跟进', cwd: '/work/checkout', transferred: 3, openingText: result.openingText })
 
   // English frame, the owner's brief verbatim in the owner's language, the language rule and the moved waits.
   const text = result.openingText
@@ -109,7 +111,7 @@ test('a host without visible sessions, or a calling session without a directory,
   const directed = setup({ cwd: '' })
   const result = await directed.service.executeHandoff({ ...request, cwd: '/work/elsewhere' })
   assert.equal(directed.created[0]?.cwd, '/work/elsewhere')
-  assert.equal(directed.created[0]?.model, 'model-primary', 'the model is inherited even when the directory is given')
+  assert.equal('model' in (directed.created[0] ?? {}), false, 'no model is imposed even when the directory is given')
   assert.equal(result.transferred, 0)
 })
 
@@ -120,6 +122,7 @@ test('vega_handoff reports the new session to the model and names the error code
   assert.equal(done.ok, true)
   assert.equal(done.sessionId, NEW)
   assert.equal(done.transferred, 0)
+  assert.equal((done as { model?: unknown }).model, undefined, 'the tool reports no model: the host picks it')
   assert.match(String(done.message), /Created "折扣联调跟进" in workspace "checkout"\./)
   const woken = await toolbox.run('vega_handoff', { title: 'x', brief: 'y' }, { sessionId: WORK })
   assert.deepEqual([woken.ok, woken.code], [false, 'OWNER_TURN_REQUIRED'])
