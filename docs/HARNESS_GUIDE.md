@@ -302,7 +302,10 @@ the kernel imports nothing from it. `@vega/connectors` ships `dingtalk`,
   `user_im_message_receive_group --group <cid>`, requiring no all-groups
   permission). Regular messages of a whitelisted group carry
   `coordinates.listed: true`; unlisted groups are never subscribed for regular
-  messages. Checkpoint recovery uses the same scope.
+  messages. Checkpoint recovery uses the same scope. `listen.ignoreSenders`
+  names direct-chat senders (display name or open id, exact match after
+  normalization, up to 50) whose messages the connector drops in its `emit`
+  before the ledger: the ack is `ignored`, nothing is stored or indexed.
 - **`VegaRuntime` owns the running connectors**: `register`, `start`, `stop`,
   `setEnabled`, `recheck`, `list`, and `connector(id)` for the one a host
   hands to `createUnifiedStack`. A connector pushes its events through

@@ -271,6 +271,8 @@ export interface VegaConfig {
     atMe: boolean
     /** Whitelisted groups; each gets its own subscription and enters Vega directly. */
     groups: string[]
+    /** Deny-list of direct-chat senders (display name or open id): the connector drops their messages before the ledger. */
+    ignoreSenders?: string[]
     /** Managed connections are isolated per account and disable the backfill path keyed by sending credentials. */
     liveOnly?: boolean
     /** Recovery from checkpoints requires the same authorization revision; a first enablement or a scope change starts from the current position. */

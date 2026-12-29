@@ -302,3 +302,42 @@ test('observeOutbound registers one outbound_message binding after read-back ver
   assert.deepEqual(await connector(failing).observeOutbound({ ...call, exitCode: 1 }, envOf(failing)), [])
   assert.deepEqual(await connector(fakePorts()).observeOutbound({ ...call, command: 'dws chat message send --open-dingtalk-id ou-alice-0001 --content "x" --profile ' + PROFILE + ' --format json' }, envOf(fakePorts())), [])
 })
+
+test('a direct-chat message of an ignored sender is dropped at the connector; the same sender in a listed group and a look-alike name are not', async t => {
+  const room = 'cid-ops-room'
+  const fp = fakePorts({ spawn({ sink, args }) {
+    // The direct channel is one subscription for the @me and the one-to-one rules; the group whitelist has its own process.
+    if (args.includes(EVENT_KEYS.o2o)) {
+      sink.onStderrLine(`[event] subscription event_key=${EVENT_KEYS.at} subscribe_id=a`)
+      sink.onStderrLine(`[event] subscription event_key=${EVENT_KEYS.o2o} subscribe_id=b`)
+      sink.onStderrLine('[event] ready event_count=2 bus_pid=1')
+    } else sink.onStderrLine(`[event] ready event_key=${args[2]} bus_pid=1 subscribe_id=g`)
+  } })
+  const env = envOf(fp)
+  const ctx = runtime(env)
+  // The setting is what the connection panel stores: display names and ids, with the spacing of the input.
+  const instance = connector(fp, { config: { ...DEFAULT_CONFIG, corpId: CORP, accountId: ACCOUNT, dwsBinary: '/fake/dws',
+    listen: { o2o: true, atMe: true, groups: [room], liveOnly: true, ignoreSenders: [' 课代表泡泡 ', 'ou-bot-0002', '课代表泡泡'] } } })
+  t.after(() => instance.stop())
+  await instance.start(ctx)
+  const settle = async () => { await new Promise<void>(resolve => setImmediate(resolve)); return ctx.emitted.splice(0) }
+  const direct = (sender: string, senderId: string, messageId: string) => fp.spawns[0]!.sink.onStdoutLine(JSON.stringify({
+    type: EVENT_KEYS.o2o, subscribe_id: 'b', conversation_id: CID, message_id: messageId, create_time: T0, sender_open_dingtalk_id: senderId, sender, content: '服务商报价已返回',
+  }))
+  direct('课代表泡泡', 'ou-bot-0001', 'm-card-1')
+  assert.equal((await settle()).length, 0, 'the price card of an ignored sender never reaches the sink')
+  direct('报价助手', 'ou-bot-0002', 'm-card-2')
+  assert.equal((await settle()).length, 0, 'a sender listed by id only is dropped as well')
+  direct('课代表泡泡\u3000', 'ou-bot-0003', 'm-card-3')
+  assert.equal((await settle()).length, 0, 'the name is normalized before the lookup')
+  direct('课代表 泡泡', 'ou-bot-0009', 'm-lookalike')
+  const [lookAlike] = await settle()
+  assert.equal(lookAlike?.id, 'm-lookalike', 'a look-alike name is another sender: its message goes on')
+  direct('Alice', 'ou-alice-0001', 'm-alice')
+  assert.equal((await settle())[0]?.id, 'm-alice', 'the listener is intact: an ordinary direct chat goes on')
+  fp.spawns[1]!.sink.onStdoutLine(JSON.stringify({ type: EVENT_KEYS.group, subscribe_id: 'g', conversation_id: room, message_id: 'm-group', create_time: T0,
+    sender_open_dingtalk_id: 'ou-bot-0001', sender: '课代表泡泡', content: '上线通知' }))
+  assert.equal((await settle())[0]?.id, 'm-group', 'the same sender in a listed group is not touched')
+  assert.deepEqual(instance.listeners().map(row => [row.scope, row.ready]), [['o2o+at', true], [`group:${room}`, true]])
+  assert.equal(env.logs.filter(line => line.includes('ignored sender was dropped')).length, 3, 'each drop leaves one line, without the text of the message')
+})

@@ -76,6 +76,8 @@ export interface PluginConfig {
     o2o: boolean
     atMe: boolean
     groups: string[]
+    /** Direct-chat senders (display name or open id) whose messages the connector drops before the ledger. */
+    ignoreSenders: string[]
   }
   /** Executable of the DingTalk CLI: a bare name on PATH or an absolute path. */
   dwsCommand: string
@@ -100,7 +102,7 @@ export const DEFAULT_PLUGIN_CONFIG: PluginConfig = {
   jsonlSources: [],
   artifactTtlMs: DEFAULT_ARTIFACT_TTL_MS,
   staleAfterMs: DEFAULT_STALE_AFTER_MS,
-  listen: { ...DEFAULT_LISTEN, groups: [...DEFAULT_LISTEN.groups] },
+  listen: { ...DEFAULT_LISTEN, groups: [...DEFAULT_LISTEN.groups], ignoreSenders: [...DEFAULT_LISTEN.ignoreSenders] },
   dwsCommand: 'dws',
   profile: '',
   commandTimeoutMs: 20_000,
@@ -133,7 +135,8 @@ export function createConfigSchema(s: Schemastery.Static = z): z<PluginConfig> {
       o2o: s.boolean().default(DEFAULT_PLUGIN_CONFIG.listen.o2o),
       atMe: s.boolean().default(DEFAULT_PLUGIN_CONFIG.listen.atMe),
       groups: s.array(s.string()).default([...DEFAULT_PLUGIN_CONFIG.listen.groups]),
-    }).default({ ...DEFAULT_PLUGIN_CONFIG.listen, groups: [...DEFAULT_PLUGIN_CONFIG.listen.groups] }),
+      ignoreSenders: s.array(s.string()).default([...DEFAULT_PLUGIN_CONFIG.listen.ignoreSenders]),
+    }).default({ ...DEFAULT_PLUGIN_CONFIG.listen, groups: [...DEFAULT_PLUGIN_CONFIG.listen.groups], ignoreSenders: [...DEFAULT_PLUGIN_CONFIG.listen.ignoreSenders] }),
     dwsCommand: s.string().default(DEFAULT_PLUGIN_CONFIG.dwsCommand),
     profile: s.string().default(DEFAULT_PLUGIN_CONFIG.profile),
     commandTimeoutMs: s.number().min(1).default(DEFAULT_PLUGIN_CONFIG.commandTimeoutMs),
@@ -489,10 +492,11 @@ export function createVegaPlugin(dependencies: VegaPluginDependencies = {}): Veg
             o2o: linked.choice.o2o,
             atMe: linked.choice.atMe,
             groups: [...linked.choice.groupIds],
+            ignoreSenders: [...linked.choice.ignoreSenders],
           }
           : account
-            ? { o2o: config.listen.o2o, atMe: config.listen.atMe, groups: [...config.listen.groups] }
-            : { o2o: false, atMe: false, groups: [] },
+            ? { o2o: config.listen.o2o, atMe: config.listen.atMe, groups: [...config.listen.groups], ignoreSenders: [...config.listen.ignoreSenders] }
+            : { o2o: false, atMe: false, groups: [], ignoreSenders: [] },
         staleAfterMs: config.staleAfterMs,
       }
 

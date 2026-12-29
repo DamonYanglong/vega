@@ -15,6 +15,7 @@
 import type { ConnectorEnv, ConnectorRuntimeContext, EventConnector, ObservedToolExecution, SessionBindingInput, ThreadContextItem, VegaEvent, EventAck, PreflightReport } from '@vega/core'
 import { PreflightError, defineReport } from '@vega/core'
 import type { HostPorts, RoutedEvent, SourceAck, VegaConfig, VegaStatus } from '../shared/sourceContracts.js'
+import { ignoreList, isIgnoredSender } from './ignoreSenders.js'
 import { confirmOutbound } from './confirm.js'
 import { toVegaEvent, CONNECTOR_ID, TOOL_NAME } from './envelope.js'
 import { isValidId, messageListArgs, profileId } from './args.js'
@@ -127,8 +128,14 @@ export class DingTalkConnector implements EventConnector {
     this.#context = ctx
     const { ports: storage, config, hooks = {} } = this.#options
     const ports = { ...storage, run: ctx.process.run, spawn: ctx.process.spawn } as HostPorts
+    // The deny-list of direct-chat senders is read once: a message of a listed sender is dropped here, before the ledger.
+    const ignored = ignoreList(config.listen.ignoreSenders)
     const emit = (event: RoutedEvent): Promise<SourceAck> => {
       if (ctx.signal.aborted) return Promise.resolve('stopped')
+      if (isIgnoredSender(event, ignored)) {
+        ctx.log('debug', 'dingtalk: a direct-chat message of an ignored sender was dropped')
+        return Promise.resolve('ignored')
+      }
       const normalized = event.rule === 'group' && !event.whitelisted ? { ...event, whitelisted: true as const } : event
       const pending = ctx.emit(toVegaEvent(normalized, this.partition())).then(ack => ACK[ack] ?? 'failed')
       pending.catch(() => ctx.log('warn', 'dingtalk: processing a live message failed'))

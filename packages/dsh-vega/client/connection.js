@@ -1,5 +1,8 @@
 // 连接信息只保存在本次页面内，操作必须使用本人刚刚查看的版本。
 const DING_MAX_GROUPS = 20
+// 单聊发送人黑名单的上限：与宿主端的校验一致；名字或 id 以逗号、顿号、分号或换行分隔。
+const DING_MAX_SENDERS = 50
+const DING_SENDER_MAX = 64
 
 function dingDraft(data) {
   const account = data.selected ?? (data.accounts.length === 1 ? data.accounts[0].id : '')
@@ -12,7 +15,22 @@ function dingDraft(data) {
     atMe: data.atMe === true,
     whitelistGroups: groupIds.length > 0,
     groupIds,
+    ignoreText: Array.isArray(data.ignoreSenders) ? data.ignoreSenders.join(', ') : '',
   }
+}
+
+/** 输入框里的发送人列表：按分隔符拆开、去空白、去重；超限或单条过长时 invalid，宿主端同样会拒绝。 */
+function parseIgnoreSenders(text) {
+  const list = []
+  let invalid = false
+  for (const raw of String(text ?? '').split(/[,，、;；\n]+/)) {
+    const name = raw.trim()
+    if (!name || list.includes(name)) continue
+    if (name.length > DING_SENDER_MAX) invalid = true
+    list.push(name)
+  }
+  if (list.length > DING_MAX_SENDERS) invalid = true
+  return { list: invalid ? [] : list, invalid }
 }
 
 function dingChange(draft, key, value) {
@@ -34,6 +52,10 @@ function dingConsent(data, draft) {
   if (whitelistGroups && (picked.length === 0 || groupIds.length > DING_MAX_GROUPS)) return null
   if (!(o2o || atMe || picked.length > 0)) return null
   const hadGroups = Array.isArray(data.groupIds) && data.groupIds.length > 0
+  // 黑名单只对单聊生效：不听单聊时不随命令保存，也就不校验。
+  const ignored = o2o ? parseIgnoreSenders(draft.ignoreText) : { list: [], invalid: false }
+  if (ignored.invalid) return null
+  const hadIgnored = Array.isArray(data.ignoreSenders) && data.ignoreSenders.length > 0
   return {
     action: 'connect',
     revision: data.revision,
@@ -41,6 +63,7 @@ function dingConsent(data, draft) {
     o2o,
     atMe,
     ...(picked.length > 0 || hadGroups ? { groupIds: picked } : {}),
+    ...(ignored.list.length > 0 || (o2o && hadIgnored) ? { ignoreSenders: ignored.list } : {}),
   }
 }
 
@@ -107,6 +130,10 @@ Object.assign(dict.zh, {
   dingIncludeNeedOne: '请至少勾选 1 个要加入白名单的群（最多 {max} 个）。',
   dingIncludeNote: '白名单：所选群里的每条普通消息都会原样进入 Vega，由 Vega 判断交给哪个会话，不按内容过滤。',
   dingSummaryInclude: '指定群普通消息（白名单 {count} 个群）',
+  dingIgnore: '忽略的单聊发送人', dingIgnorePlaceholder: '名字或 id，多个用逗号分隔，最多 50 个',
+  dingIgnoreHelp: '这些发送人的单聊在连接器收到时就丢弃：不进账本、不进 Vega，也不用于召回。按名字或 id 精确匹配；群里的同名发送人不受影响。',
+  dingIgnoreInvalid: '最多 {max} 个发送人，每个不超过 {length} 个字符。',
+  dingSummaryIgnore: '忽略 {count} 个单聊发送人',
   dingLifetime: '单聊、@我 和白名单群里的普通消息会唤醒会话分析原文，短回复可能补读同一会话的上下文，可能产生模型费用。断线或重启后按原范围补收最多 48 小时。首次连接和主动暂停期间不补收。',
   dingConsent: '确认并开始监听', dingEdit: '更改范围', dingSave: '保存范围', dingSaveResume: '保存并恢复监听',
   dingSkip: '暂不连接，先用 Vega', dingNext: '进入 Vega 对话', dingPause: '暂停监听', dingResume: '恢复监听',
@@ -144,6 +171,10 @@ Object.assign(dict.en, {
   dingIncludeNeedOne: 'Select at least 1 group for the whitelist (up to {max}).',
   dingIncludeNote: 'Whitelist: every regular message of the selected groups enters Vega as it is, and Vega decides which session gets it. Nothing is filtered by content.',
   dingSummaryInclude: 'Whitelisted group messages ({count} groups)',
+  dingIgnore: 'Ignored direct-chat senders', dingIgnorePlaceholder: 'Names or ids, comma-separated, up to 50',
+  dingIgnoreHelp: 'Direct chats of these senders are dropped by the connector as they arrive: no ledger row, nothing to Vega, nothing to recall. Exact match on the name or the id; the same sender in a group is not affected.',
+  dingIgnoreInvalid: 'At most {max} senders, each up to {length} characters.',
+  dingSummaryIgnore: '{count} direct-chat senders ignored',
   dingLifetime: 'Direct messages, mentions and the regular messages of whitelisted groups wake a session and may incur model charges. Short replies may include recent chat context. After interruptions, Vega checks up to 48 hours within your selected scope. First connection and manual pauses are excluded.',
   dingConsent: 'Confirm and start listening', dingEdit: 'Change scope', dingSave: 'Save changes', dingSaveResume: 'Save and resume',
   dingSkip: 'Use Vega without DingTalk', dingNext: 'Open Vega chat', dingPause: 'Pause listening', dingResume: 'Resume listening',
@@ -189,6 +220,10 @@ const dingCss = `
   .vg-ding .vg-ding-option small{display:block;line-height:1.55;margin-top:3px}
   .vg-ding select{width:100%;appearance:auto;font:inherit;background:var(--dsw-alias-bg-layer-1);color:inherit;border:1px solid var(--vg-line);padding:9px 12px;border-radius:10px;text-overflow:ellipsis}
   .vg-ding select:focus-visible{outline:2px solid var(--vg-accent);outline-offset:2px}
+  .vg-ding .vg-ding-field strong{font-weight:600}
+  .vg-ding .vg-ding-field input[type=text]{width:100%;min-height:36px;font:inherit;background:var(--dsw-alias-bg-layer-1);color:inherit;border:1px solid var(--vg-line);padding:9px 12px;border-radius:10px}
+  .vg-ding .vg-ding-field input[type=text]:focus-visible{outline:2px solid var(--vg-accent);outline-offset:2px}
+  .vg-ding .vg-ding-field small{line-height:1.55}
   .vg-ding .vg-ding-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
   .vg-ding .vg-ding-actions button{min-height:36px;padding-inline:14px}
   .vg-ding .vg-ding-status{display:grid;gap:7px;background:var(--dsw-alias-bg-layer-1);border-radius:12px;padding:14px;border:1px solid var(--vg-line)}
@@ -273,6 +308,11 @@ function dingGroupSummaryLabel(t, data) {
   return count > 0 ? t('dingSummaryInclude', { count }) : null
 }
 
+function dingIgnoreSummaryLabel(t, data) {
+  const count = Array.isArray(data.ignoreSenders) ? data.ignoreSenders.length : 0
+  return data.o2o && count > 0 ? t('dingSummaryIgnore', { count }) : null
+}
+
 function DingScope({ t, data, busy, submit, cancel }) {
   const [draft, update] = useState(() => dingDraft(data))
   const groups = Array.isArray(data.availableGroups) ? data.availableGroups : null
@@ -295,7 +335,16 @@ function DingScope({ t, data, busy, submit, cancel }) {
     h('fieldset', { className: 'vg-ding-options' }, h('legend', null, t('dingScope')),
       h('div', { className: 'vg-list' }, choice('o2o', 'dingDirect'), choice('atMe', 'dingMention'),
         choice('whitelistGroups', 'dingGroups', 'dingGroupHelp'),
-        draft.whitelistGroups && h(DingGroupPicker, { t, groups, draft, busy, onUpdate: update }))),
+        draft.whitelistGroups && h(DingGroupPicker, { t, groups, draft, busy, onUpdate: update })),
+      // 单聊开着时才有黑名单可填；填写内容只在确认范围时随命令保存。
+      draft.o2o && h(React.Fragment, null,
+        h('label', { className: 'vg-ding-field' }, h('strong', null, t('dingIgnore')),
+          h('input', { type: 'text', value: draft.ignoreText ?? '', disabled: busy, dir: 'auto',
+            placeholder: t('dingIgnorePlaceholder'), 'aria-label': t('dingIgnore'),
+            onChange: event => change('ignoreText', event.target.value) }),
+          h('small', { className: 'vg-meta' }, t('dingIgnoreHelp'))),
+        parseIgnoreSenders(draft.ignoreText).invalid && h('p', { role: 'status', className: 'vg-error', style: { fontSize: '12px' } },
+          t('dingIgnoreInvalid', { max: DING_MAX_SENDERS, length: DING_SENDER_MAX })))),
     !(draft.whitelistGroups || draft.o2o || draft.atMe) && h('p', { role: 'status', className: 'vg-meta' }, t('dingNoScope')),
     h('p', { className: 'vg-meta' }, t('dingLifetime')),
     h('div', { className: 'vg-ding-actions' },
@@ -315,7 +364,7 @@ function DingStatus({ t, data, busy, submit }) {
   const problem = ['missing', 'login', 'changed', 'failed'].includes(status)
   const color = status === 'connected' ? 'vg-ok' : problem ? 'vg-error' : ''
   const scope = [data.o2o && t('dingDirect'), data.atMe && t('dingMention')].filter(Boolean)
-  const summary = [...scope, dingGroupSummaryLabel(t, data)].filter(Boolean)
+  const summary = [...scope, dingGroupSummaryLabel(t, data), dingIgnoreSummaryLabel(t, data)].filter(Boolean)
   return h(React.Fragment, null,
     h('section', { className: 'vg-ding-status', 'aria-live': 'polite' },
       h('div', { className: 'vg-flex vg-apart' },

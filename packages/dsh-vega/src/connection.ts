@@ -2,13 +2,15 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { HostPorts, ListenerRow, RouteStore } from './contract.js'
-import { parseProfileList, resolveDwsCommand, type DwsAccount, type DwsProfile } from '@vega/connectors/dingtalk'
+import { IGNORE_SENDER_MAX, MAX_IGNORE_SENDERS, normalizeIgnoreSenders, parseProfileList, resolveDwsCommand, type DwsAccount, type DwsProfile } from '@vega/connectors/dingtalk'
 
 const KEY = 'ding-connection:v1'
 export const MAX_WHITELIST_GROUPS = 20
 const token = z.string().regex(/^[a-f0-9]{64}$/)
 const revision = z.string().min(1).max(64)
 const groupCid = z.string().min(1).max(256).refine(s => !/[\s\p{Cc}\p{Cf}]/u.test(s))
+/** One entry of the deny-list of direct-chat senders: a display name or an open id; normalized before it is stored. */
+const sender = z.string().min(1).max(IGNORE_SENDER_MAX)
 export interface GroupOption { id: string; name: string; muted: boolean }
 
 const uniqueGroups = (ids: readonly string[] | undefined): string[] =>
@@ -18,6 +20,7 @@ const choices = {
   o2o: z.boolean(),
   atMe: z.boolean(),
   groupIds: z.array(groupCid).max(MAX_WHITELIST_GROUPS).optional(),
+  ignoreSenders: z.array(sender).max(MAX_IGNORE_SENDERS).optional(),
 }
 const valid = (v: { o2o: boolean; atMe: boolean; groupIds?: string[] }) =>
   v.o2o || v.atMe || (v.groupIds?.length ?? 0) > 0
@@ -35,6 +38,7 @@ const binding = z.strictObject({
   o2o: z.boolean(),
   atMe: z.boolean(),
   groupIds: z.array(groupCid).max(MAX_WHITELIST_GROUPS).default([]),
+  ignoreSenders: z.array(sender).max(MAX_IGNORE_SENDERS).default([]),
 }).refine(valid)
 
 /**
@@ -52,6 +56,7 @@ const storedBinding = z.object({
   o2o: z.boolean(),
   atMe: z.boolean(),
   groupIds: z.array(groupCid).max(500).optional(),
+  ignoreSenders: z.array(z.unknown()).max(500).optional(),
   allGroups: z.boolean().optional(),
   analyzeGroups: z.boolean().optional(),
   groupMode: z.enum(['all', 'exclude', 'include']).optional(),
@@ -66,6 +71,8 @@ const storedBinding = z.object({
   groupIds: raw.allGroups !== undefined
     ? (raw.allGroups && raw.groupMode === 'include' ? uniqueGroups(raw.groupIds) : [])
     : uniqueGroups(raw.groupIds),
+  // A record written before the deny-list existed has no entries; anything unreadable is left out.
+  ignoreSenders: normalizeIgnoreSenders(raw.ignoreSenders),
 })).refine(valid)
 
 const preference = z.strictObject({ revision, binding: binding.optional() })
@@ -76,6 +83,8 @@ type Status = 'setup' | 'off' | 'paused' | 'connected' | 'connecting' | 'retryin
 type Channel = { scope: 'base' | 'configured'; state: 'ready' | 'retrying' | 'failed' }
 export type ConnectionView = {
   o2o: boolean; atMe: boolean; groupIds: string[]
+  /** Direct-chat senders whose messages are dropped at the connector, normalized. */
+  ignoreSenders: string[]
   availableGroups?: GroupOption[]
   status: Status; active: boolean; revision: string; needsSetup: boolean; selected?: string
   accounts: Array<{ id: string; label: string; current: boolean }>
@@ -95,7 +104,7 @@ interface Options {
 }
 type Scan = { binary: string; rows: Array<{ id: string; row: DwsProfile }>; reason?: 'missing' | 'login' | 'failed' }
 const defaults = {
-  o2o: true, atMe: true, groupIds: [] as string[],
+  o2o: true, atMe: true, groupIds: [] as string[], ignoreSenders: [] as string[],
 }
 const safeLabel = (s?: string) => s?.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 64)
 
@@ -299,10 +308,11 @@ export class DingTalkConnection {
           scan = await this.discover()
           const row = scan.rows.find(r => r.id === command.account)?.row
           if (!row || (old && (!this.selected(scan) || command.account !== old.account))) throw new Error('STALE')
-          const { account, o2o, atMe, groupIds } = command
+          const { account, o2o, atMe, groupIds, ignoreSenders } = command
           next.binding = {
             account, paused: false, requireCurrent: row.isCurrent, o2o, atMe,
             groupIds: uniqueGroups(groupIds),
+            ignoreSenders: normalizeIgnoreSenders(ignoreSenders),
           }
           break
         }
@@ -328,6 +338,7 @@ export class DingTalkConnection {
     const o2o = picked?.o2o ?? defaults.o2o
     const atMe = picked?.atMe ?? defaults.atMe
     const groupIds = [...(picked?.groupIds ?? defaults.groupIds)]
+    const ignoreSenders = [...(picked?.ignoreSenders ?? defaults.ignoreSenders)]
     const accounts = scan.rows.map(({ row, id }, index) => ({
       id, current: row.isCurrent,
       label: [safeLabel(row.corpName), safeLabel(row.userName)].filter(Boolean).join(' · ') || 'DWS ' + (index + 1),
@@ -337,7 +348,7 @@ export class DingTalkConnection {
     const payload = {
       accounts, active: this.active, needsSetup: this.needsSetup, revision: this.revision,
       ...(picked ? { selected: picked.account } : {}),
-      o2o, atMe, groupIds,
+      o2o, atMe, groupIds, ignoreSenders,
       ...(availableGroups !== undefined ? { availableGroups } : {}),
     }
     const result = (status: Status): ConnectionView => ({ ...payload, status, channels: [] })
