@@ -21,7 +21,7 @@ import { DOT_TITLE } from '../src/dot.js'
 import type { ConnectionView } from '../src/connection.js'
 import { createVegaPlugin, DEFAULT_PLUGIN_CONFIG, type HostStatus, type PluginConfig } from '../src/plugin.js'
 import {
-  bashExec, bashForegroundResult, fakeHost, installFakeDws, textOf, type FakeDwsInstall, type FakeHost, type FakeHostAgent, type FakeHostSession,
+  bashExec, bashForegroundResult, fakeHost, hermeticMultica, installFakeDws, textOf, type FakeDwsInstall, type FakeHost, type FakeHostAgent, type FakeHostSession,
 } from './helpers.js'
 
 const MINUTE = 60_000
@@ -59,7 +59,8 @@ const workSession = (now: number): FakeHostSession => ({
 async function apply(host: FakeHost, fake: FakeDwsInstall, t: TestContext, config: Partial<PluginConfig> = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'vega-integration-'))
   t.after(() => rm(cwd, { recursive: true, force: true }))
-  await createVegaPlugin().apply(host.ctx as unknown as Context, {
+  // The defaults are kept (Multica on) on the hermetic stand-in: nothing reads the profile of the machine.
+  await createVegaPlugin(hermeticMultica()).apply(host.ctx as unknown as Context, {
     ...DEFAULT_PLUGIN_CONFIG, ...config, dwsCommand: join(fake.binDir, 'dws'),
     listen: { ...DEFAULT_PLUGIN_CONFIG.listen, ...config.listen },
     dot: { ...DEFAULT_PLUGIN_CONFIG.dot, cwd },
@@ -94,7 +95,8 @@ test('the DingTalk connector over the fake CLI: an outbound send is bound, a rep
   const ready = await until(() => status(host), snapshot => snapshot.listeners.length === 1 && snapshot.listeners[0]!.ready, 'the listener', 10_000)
   assert.equal(ready.running, true)
   assert.deepEqual(ready.listeners, [{ source: 'dingtalk', scope: 'o2o+at', ready: true, restarts: 0, state: 'ready' }])
-  assert.deepEqual(ready.connectors.map(card => [card.id, card.enabled, card.state]), [['dingtalk', true, 'running'], ['gitlab', false, 'idle'], ['multica', false, 'idle']])
+  assert.deepEqual(ready.connectors.map(card => [card.id, card.enabled, card.state]), [['dingtalk', true, 'running'], ['gitlab', false, 'idle'], ['multica', true, 'running']])
+  assert.equal(ready.connectors.find(card => card.id === 'multica')?.partition, 'multica:fixture', 'Multica runs on the stand-in, never on the account of this machine')
   assert.equal(ready.dotSessionId, host.created[0]!.id, 'the Vega conversation opened alongside')
   assert.equal(host.renamed[0]!.title, DOT_TITLE)
   const calls = await fake.calls()

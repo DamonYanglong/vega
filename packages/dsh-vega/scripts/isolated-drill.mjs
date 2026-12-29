@@ -214,6 +214,8 @@ const overlay = (modelOrigin) => `${[
   '  config:',
   '    connectionMode: configured',
   '    dwsEnabled: true',
+  // The drill reads no personal profile of the machine: Multica is on by default and is switched off here.
+  '    multicaEnabled: false',
   "    fastModel: 'fake-local:fake-model'",
   '    listen: { "o2o": true, "atMe": true, "groups": ["cid-1", "cid-2"] }',
   `    dwsCommand: ${DWS}`,

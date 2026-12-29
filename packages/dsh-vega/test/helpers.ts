@@ -19,10 +19,12 @@ import type { SubprocessHandle, SubprocessOutcome, SubprocessOutputRead, Subproc
 import type { Domain, DomainSpec, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { CredentialKey, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { MulticaClient } from '@vega/connectors/multica'
 import { DELEGATION_LINE } from '../src/adapter/ownerTurn.js'
 import type { OutboundMessage, Task, TaskInput } from '../src/contract.js'
 import type { DotAgentContext, DotHost } from '../src/dot.js'
 import type { HostServices, HostSubprocess } from '../src/ports.js'
+import type { VegaPluginDependencies } from '../src/plugin.js'
 
 // ---------------------------------------------------------------------------
 // storageDomain 假实现：按 spec 的 zod schema 校验写入，行为对齐 dsh-storage-domain 的同步读 / 异步写。
@@ -867,5 +869,19 @@ export function outboundMessage(text = '收到，稍后回复', source = 'vega')
     text,
     summary: text,
     meta: { source, conversationId: 'cid-1', messageId: 'msg-in-1', chatType: 'group', senderName: '测试用户乙', sentAt: 4102491900000 },
+  }
+}
+
+/**
+ * Multica 默认开启，应用真实插件的测试默认都会经过它。这份依赖给出一个已绑定的 Multica 替身和一个本机不存在的配置路径，
+ * 测试既不读本机的 Multica 登录，也不读它的配置。要表现「没装 CLI」等其他状态的用例，再显式覆盖其中一项。
+ */
+export function hermeticMultica(): VegaPluginDependencies {
+  return {
+    multicaClient: async () => ({
+      workspaceId: '11111111-2222-4333-8444-555555555555', partition: 'multica:fixture', current: async () => true, me: async () => 'member-fixture',
+      issue: async () => undefined, runs: async () => [], comments: async () => [], subscribe: async () => {},
+    } as unknown as MulticaClient),
+    multicaConfigPath: join(tmpdir(), 'vega-no-such-profile', 'config.json'),
   }
 }

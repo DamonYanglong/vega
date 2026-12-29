@@ -72,7 +72,9 @@ test('trial authorization is no longer an install mode; keys of an older build a
 
 test('the local Multica choice and the activity sessions survive a rebuild and never reach a packed build', t => {
   const { base, read, write, run } = fixture(t)
-  const local = base.replace('multicaEnabled: false', 'multicaEnabled: true')
+  // Multica is on by default: the local choice that differs from the template is off, and it is kept as it is.
+  const local = base.replace('multicaEnabled: true', 'multicaEnabled: false')
+  assert.notEqual(local, base, 'the template itself says true')
   for (const config of [local, local.replace(anchor, line + '\n' + anchor)]) {
     write(config)
     assert.equal(run(), 0)
@@ -81,6 +83,9 @@ test('the local Multica choice and the activity sessions survive a rebuild and n
     assert.equal(run('--defaults'), 0)
     assert.equal(read(), base)
   }
+  // A local build that kept the default choice verifies as the defaults.
+  write(base)
+  assert.equal(run('--verify-defaults'), 0)
   // The defaults ship no `multicaInboxEnabled` any more: a key of an older local build is dropped without being echoed.
   const older = local.replace('        jsonlSources: []', '        multicaInboxEnabled: false\n        jsonlSources: []')
   write(older)

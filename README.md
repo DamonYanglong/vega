@@ -100,8 +100,10 @@ tool-restricting prompt is added inside the message.
 ## Where to look
 
 - [Multica personal notifications and dispatch acceptance](packages/dsh-vega/docs/使用指南.md#multica-派工与验收)
-  is opt-in: the Multica card starts off. Once the channel is on, personal
-  inbox notifications are received by default; an explicit
+  is on by default: the Multica card is on until the owner switches it off
+  or `multicaEnabled: false` is set, and without the Multica CLI the card
+  offers the install command and the Vega conversation is told once. Once
+  the channel is on, personal inbox notifications are received by default; an explicit
   `multicaInboxEnabled: false` turns only the inbox off, dispatch tracking
   stays on. Vega merges new notifications per issue from the moment it
   connects, even when the Multica client marks them read. Progress, delivery

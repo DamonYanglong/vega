@@ -54,6 +54,8 @@ export interface ConnectorCatalogOptions {
   multicaInbox?: boolean
   gitlabClient?: typeof createGitLabClient
   multicaClient?: typeof multicaClient
+  /** Path of the personal Multica profile the placeholder probe reads; default `~/.multica/config.json`. */
+  multicaConfigPath?: string
   commandTimeoutMs: number
   /** Storage, subprocess port, clock and log of the kernel adapter: what the runtime keeps its rows with. */
   runtime: Pick<HarnessPorts, 'storage' | 'process' | 'now' | 'log'>
@@ -143,6 +145,7 @@ export async function createConnectorCatalog(options: ConnectorCatalogOptions): 
     client: multica ?? unboundMultica(),
     inbox: options.multicaInbox === true,
     ...(multica ? {} : { probeProfile: true }),
+    ...(options.multicaConfigPath ? { configPath: options.multicaConfigPath } : {}),
   }), seed('multica'))
   for (const connector of options.extra ?? []) runtime.register(connector)
 
@@ -172,7 +175,8 @@ export async function createConnectorCatalog(options: ConnectorCatalogOptions): 
     const current = runtime.get(id)
     if (!client || current?.partition === client.partition) return
     if (id === 'gitlab') runtime.register(new GitLabConnector({ client: client as GitLabClient }), seed('gitlab'))
-    else if (id === 'multica') runtime.register(new MulticaConnector({ client: client as MulticaClient, inbox: options.multicaInbox === true }), seed('multica'))
+    else if (id === 'multica') runtime.register(new MulticaConnector({ client: client as MulticaClient, inbox: options.multicaInbox === true,
+      ...(options.multicaConfigPath ? { configPath: options.multicaConfigPath } : {}) }), seed('multica'))
   }
 
   // A switch the owner stored earlier wins over the configuration seed, so the login of such a channel is read
