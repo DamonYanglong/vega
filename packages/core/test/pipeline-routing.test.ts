@@ -133,7 +133,7 @@ test('ingest_QuotedMessageOffTopic_ModelOverridesMechanicalBindingToMainSession'
     t.after(() => pipeline.stop())
     assert.equal(await pipeline.ingest(quoted()), 'processed')
     assert.deepEqual(kernel.delivered.map(item => item.sessionId), [MAIN], answer)
-    assert.match(kernel.delivered[0]!.payload.text, /Delivered to: the Vega main session \(no working session matched\)\./)
+    assert.match(kernel.delivered[0]!.payload.text, /Delivered to: the Vega main session \(no working session is bound to this thread\)\./)
   }
   // An uncertain model sends the event to the main session as well, with the reason stated.
   const { kernel, pipeline } = setup([new Error('MODEL_UNAVAILABLE')])

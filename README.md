@@ -15,16 +15,18 @@ assistant, split into three packages:
 
 | Package | Role |
 |---|---|
-| `@vega/core` (`packages/core`) | The host-independent kernel: unified event pipeline, cross-channel model routing, session bindings, handoff, portable tools and preflight. No dependency on any host; the kernel modules carry no channel code. |
+| `@vega/core` (`packages/core`) | The host-independent kernel: unified event pipeline, binding-based routing, session bindings, handoff, portable tools and preflight. No dependency on any host; the kernel modules carry no channel code. |
 | `@vega/connectors` (`packages/connectors`) | Four built-in connectors: DingTalk, GitLab, Multica and JSONL. Each owns its CLI, stream and backfill, and normalizes native events into one `VegaEvent` envelope. |
 | `dsh-vega` (`packages/dsh-vega`) | The DSH host adapter and UI: connects the host's storage, model and sessions to the kernel's `HarnessPorts`, registers the portable tools, and provides the Vega conversation, the activity page and the settings page. |
 
 How an external event travels: a connector collects it → the unified pipeline
 deduplicates it in an HMAC ledger, merges it with its thread and loads context
-→ a fast model decides per message which session it belongs to, with a check
-that the quoted evidence occurs verbatim → the session that owns the topic
-receives a `[VEGA INBOUND]` envelope with machine `ORIGIN` coordinates, while
-everything else goes to the Vega main conversation. All enabled connectors run
+→ the working session that follows the object, or that took the thread within
+the last hours, receives a `[VEGA INBOUND]` envelope with machine `ORIGIN`
+coordinates → everything else goes to the Vega main conversation, whose frame
+asks it to recall the working session itself (`vega_topics`, then
+`vega_session_read`) and hand the matter over with `vega_forward`, which binds
+the object to that session. No model is asked on the way. All enabled connectors run
 a non-blocking `preflight()` check on startup and surface actionable install or
 sign-in hints in both the Settings drawer and a deduplicated main-chat notice.
 
@@ -59,9 +61,10 @@ Vega by default. One-to-one chats wait 20 seconds per chat and sender, @-mention
 wait 4 seconds, whitelisted group messages 3 seconds, and consecutive messages
 are merged up to 8 messages within 60 seconds. When a short reply carries no
 quote, Vega may read the last 20 messages of the same chat before it (read-only)
-as context for the router. A task that already owns the conversation still
-continues in its session; when no working session fits or the router cannot
-decide, the message goes to the Vega conversation, which asks you.
+as context for the delivery. A task that already owns the conversation still
+continues in its session; when no session follows the thread, the message goes
+to the Vega conversation, which recalls the session that works on the matter
+and hands it over, or asks you.
 
 **Whitelisted group messages** are opt-in per group (up to 20 groups). Every
 regular message in a whitelisted group is subscribed per group via DWS (no

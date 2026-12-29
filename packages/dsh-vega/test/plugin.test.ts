@@ -21,7 +21,7 @@ import { bashExec, bashForegroundResult, fakeHost, hermeticMultica, ownerTurn, t
 
 const NOW = Date.UTC(2026, 11, 23, 1, 0, 0)
 const MINUTE = 60_000
-const PORTABLE_TOOLS = ['vega_status', 'vega_topics', 'vega_waiting', 'vega_forward', 'vega_handoff']
+const PORTABLE_TOOLS = ['vega_status', 'vega_topics', 'vega_session_read', 'vega_waiting', 'vega_forward', 'vega_handoff']
 
 /** Waits until the probe holds; the last value is in the message of the timeout. */
 async function until<T>(probe: () => T | Promise<T>, done: (value: T) => boolean, what: string, timeoutMs = 3_000): Promise<T> {
@@ -277,11 +277,10 @@ test('an event of a connector goes through the pipeline to the session bound to 
   const inbound = () => inboundOf(host)
 
   assert.equal(await probe.context!.emit(event()), 'processed')
-  assert.equal(host.requests.length, 1, 'one routing request')
-  assert.match(String(host.requests[0]!.system), /^You route external events/)
+  assert.equal(host.requests.length, 0, 'no routing request: the session is bound to the thread, so no model is asked')
   assert.deepEqual(inbound(), ['session-owner'])
-  assert.match(textOf(owner.messages[0]), /^\[VEGA INBOUND connector=probe \| tool=the source system \| eventType=chat\.message \| sentAt=[^\]]+\]\nDelivered to: this working session\. Evidence for the match: "折扣按行分摊"\./)
-  assert.match(textOf(owner.messages[0]), /--- ORIGIN \(machine coordinates, JSON\) ---\n\{"connector":"probe","eventType":"chat\.message","coordinates":\{"messageId":"probe-in-1"\},"toolHint":"Read-only verification\."\}/)
+  assert.match(textOf(owner.messages[0]), /^\[VEGA INBOUND connector=probe \| tool=the source system \| eventType=chat\.message \| sentAt=[^\]]+\]\nDelivered to: this working session\. Evidence for the match: "the session follows probe:out-1"\./)
+  assert.match(textOf(owner.messages[0]), /--- ORIGIN \(machine coordinates, JSON\) ---\n\{"connector":"probe","eventType":"chat\.message","coordinates":\{"messageId":"probe-in-1"\},"toolHint":"Read-only verification\.","thread":\{"id":"demo-room","kind":"[^"]+"\}\}/)
   assert.equal((owner.messages[0]!.source as { kind: string; provider: string; form: string }).kind, 'webhook', 'the host wakes the session as by an event')
   // The reply closes the wait of the session on that thread and counts as its answer.
   const [, binding] = host.rows<SessionBinding>('bindings')[0]!
@@ -290,7 +289,7 @@ test('an event of a connector goes through the pipeline to the session bound to 
 
   // The same event again is a duplicate.
   assert.equal(await probe.context!.emit(event()), 'duplicate')
-  assert.deepEqual([host.requests.length, inbound()], [1, ['session-owner']])
+  assert.deepEqual([host.requests.length, inbound()], [0, ['session-owner']])
   const card = (await status(host)).connectors.find(row => row.id === 'probe')!
   assert.deepEqual([card.enabled, card.state, typeof card.lastEventAt], [true, 'running', 'number'])
 })

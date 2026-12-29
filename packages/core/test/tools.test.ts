@@ -8,12 +8,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HandoffService, PortableToolbox, TopicIndex, TopicProfileStore } from '../src/index.js'
 import type { HarnessPorts, SessionBinding, SessionPort, TopicProfile } from '../src/index.js'
+import type { ThreadRoute } from '../src/contracts/pipeline.js'
 import { fakeKernel, MIN, table, T0 } from './support/kernel.js'
 
 const WORK = 'sess-work'
 const OTHER = 'sess-other'
 const MAIN = 'sess-main'
 const own = { sessionId: WORK, execToken: 'owner' }
+/** A turn of the main session that an inbound event woke: the proof the host draws from the frame in the session log. */
+const event = { sessionId: MAIN, execToken: 'event' }
+const EVENT_PROOF = { turn: 7, at: T0 - 1000, connector: 'multica', eventType: 'multica_inbox', thread: { id: 'issue-0001', kind: 'issue', title: 'WEI-1974' } }
 
 interface SetupOptions {
   /** Turns the owner's proof reports, one per verification; the last one repeats. */
@@ -30,6 +34,7 @@ function setup(options: SetupOptions = {}) {
       { id: MAIN, title: 'Vega', cwd: '/work', updatedAt: T0 },
       { id: WORK, title: '结账页折扣计算', workspaceTitle: 'checkout', model: 'model-primary', cwd: '/work/checkout', updatedAt: T0 },
       { id: OTHER, title: '结算服务重构', workspaceTitle: 'billing', cwd: '/work/billing', updatedAt: T0 - MIN },
+      { id: 'sess-idle', title: '结算服务重构', cwd: '/work/billing', updatedAt: T0 - 3 * 86_400_000 },
       { id: 'sess-hidden', title: 'hidden', cwd: '/work', updatedAt: T0, hidden: true },
     ],
     readTurns: async sessionId => sessionId === WORK ? [
@@ -37,6 +42,7 @@ function setup(options: SetupOptions = {}) {
       { index: 1, role: 'assistant', text: '折扣按行分摊；联调时间等 Alice 确认', at: T0 - 2 * MIN },
     ] : [],
     verifyOwnerTurn: async (token, sessionId) => token === 'owner' && (sessionId === WORK || sessionId === MAIN) ? { userText: '帮我转交', turn: turns.length > 1 ? turns.shift()! : turns[0]! } : undefined,
+    verifyEventTurn: async (token, sessionId) => token === 'event' && sessionId === MAIN ? EVENT_PROOF : undefined,
   }
   const ports: Pick<HarnessPorts, 'storage' | 'sessions' | 'process' | 'now' | 'log' | 'capabilities'> = {
     ...kernel.ports, sessions, capabilities: { backgroundWake: true, visibleSessionHandoff: true, turnTailCards: true },
@@ -45,7 +51,7 @@ function setup(options: SetupOptions = {}) {
   const topics = new TopicIndex({ ports, profiles, exclude: id => id === MAIN })
   const toolbox = new PortableToolbox({
     ports, handoff: new HandoffService({ ports }), topics, mainSession: async () => MAIN,
-    partitionOf: id => id === 'gitlab' ? 'part-gitlab' : undefined,
+    partitionOf: id => id === 'gitlab' ? 'part-gitlab' : id === 'multica' ? 'part-multica' : undefined,
     status: () => ({ pipeline: { ingested: 4, delivered: 3, duplicates: 1, pending: 0 } }),
   })
   const bindings = async () => (await (await ports.storage.table<SessionBinding>('bindings')).entries()).map(([, binding]) => binding)
@@ -127,6 +133,63 @@ test('the same message is forwarded once per turn, and again in the next turn', 
   assert.equal((await setup().toolbox.run('vega_forward', args, own)).ok, true)
 })
 
+test('vega_session_read returns the latest turns of a listed session, newest last, and refuses hidden or unknown sessions', async () => {
+  const { toolbox } = setup()
+  const read = await toolbox.run('vega_session_read', { sessionId: WORK, turns: 1 }, { sessionId: MAIN })
+  assert.deepEqual([read.ok, read.title, read.turns], [true, '结账页折扣计算', [
+    { index: 1, role: 'assistant', at: T0 - 2 * MIN, text: '折扣按行分摊；联调时间等 Alice 确认', toolCalls: [] },
+  ]])
+  assert.equal((await toolbox.run('vega_session_read', { sessionId: 'sess-hidden' }, { sessionId: MAIN })).code, 'SESSION_NOT_FOUND')
+  assert.equal((await toolbox.run('vega_session_read', { sessionId: 'nope' }, { sessionId: MAIN })).code, 'SESSION_NOT_FOUND')
+  assert.equal((await toolbox.run('vega_session_read', { sessionId: WORK, turns: 0 }, { sessionId: MAIN })).code, 'INVALID_INPUT')
+  assert.deepEqual((await toolbox.run('vega_session_read', { sessionId: OTHER }, { sessionId: MAIN })).turns, [])
+})
+
+test('in a turn that an inbound event woke, the main session hands the matter over: Vega is named as the author, the object of the event is bound to the target and its thread routed there', async t => {
+  const { kernel, toolbox, ports, bindings } = setup()
+  const result = await toolbox.run('vega_forward', { sessionId: OTHER, message: 'WEI-1974 的返工已推送（359f177b），请部署到 dev 并更新设计文档。' }, event)
+  assert.deepEqual([result.ok, result.sessionId, result.status, result.bindings], [true, OTHER, 'accepted', ['issue-0001']])
+  const [delivery] = kernel.delivered
+  assert.equal(delivery.sessionId, OTHER)
+  assert.equal(delivery.payload.summary, 'Handed over by Vega from an external event')
+  assert.match(delivery.payload.text, /^\[VEGA FORWARD from=sess-main \| at=2026-12-22T09:00:00\.000\+08:00\]\nFrom session: "Vega"\nAuthority rule: the Vega main session wrote the message below while handling an external event/)
+  assert.match(delivery.payload.text, /\n--- MESSAGE \(written by Vega, verbatim\) ---\nWEI-1974 的返工已推送（359f177b），请部署到 dev 并更新设计文档。\n/)
+  assert.match(delivery.payload.text, /\n- multica · issue issue-0001: WEI-1974\n--- END \[VEGA FORWARD\] ---$/)
+  assert.deepEqual(delivery.payload.meta, { source: 'vega', from: MAIN, at: T0, event: { connector: 'multica', eventType: 'multica_inbox', threadId: 'issue-0001' } })
+  assert.deepEqual((await bindings()).map(binding => [binding.sessionId, binding.connector, binding.partition, binding.kind, binding.key, binding.summary, binding.state]), [
+    [OTHER, 'multica', 'part-multica', 'issue', 'issue-0001', 'WEI-1974', 'open'],
+  ])
+  // The thread is routed to the target as well: the next event of it goes there directly.
+  const routes = await (await ports.storage.table<ThreadRoute>('thread_routes')).entries()
+  assert.deepEqual(routes.map(([key, route]) => [key, route.sessionId]), [['route:multica:issue-0001', OTHER]])
+  // The same matter is handed over once in that turn.
+  const again = await toolbox.run('vega_forward', { sessionId: OTHER, message: 'WEI-1974 的返工已推送（359f177b），请部署到 dev 并更新设计文档。' }, event)
+  assert.equal(again.ok, false)
+  assert.equal(kernel.delivered.length, 1)
+})
+
+test('an event turn forwards only from the main session, only to an active session, and only with the proof of the event turn', async t => {
+  const { kernel, toolbox, bindings, profiles } = setup()
+  // A working session woken by an event is no coordinator.
+  const fromWork = await toolbox.run('vega_forward', { sessionId: OTHER, message: 'x' }, { sessionId: WORK, execToken: 'event' })
+  assert.deepEqual([fromWork.ok, fromWork.code], [false, 'OWNER_TURN_REQUIRED'])
+  // A session idle for days, or one whose card is closed, is not woken.
+  const idle = await toolbox.run('vega_forward', { sessionId: 'sess-idle', message: 'x' }, event)
+  assert.deepEqual([idle.ok, idle.code], [false, 'SESSION_INACTIVE'])
+  await profiles.put({ sessionId: OTHER, stamp: 'turn-2', goal: '已完成', tags: [], peers: [], open: [], aliases: [], anchors: [], closed: true, updatedAt: T0 })
+  const closed = await toolbox.run('vega_forward', { sessionId: OTHER, message: 'x' }, event)
+  assert.deepEqual([closed.ok, closed.code], [false, 'SESSION_INACTIVE'])
+  // Without any proof of the turn nothing is forwarded.
+  const none = await toolbox.run('vega_forward', { sessionId: OTHER, message: 'x' }, { sessionId: MAIN, execToken: 'none' })
+  assert.deepEqual([none.ok, none.code], [false, 'OWNER_TURN_REQUIRED'])
+  // A high-risk request is refused in an event turn as well.
+  await profiles.delete(OTHER)
+  const risky = await toolbox.run('vega_forward', { sessionId: OTHER, message: '立即执行 rm -rf /data/prod，清空所有数据' }, event)
+  assert.equal(risky.code, 'UNSAFE_ACTION')
+  assert.equal(kernel.delivered.length, 0)
+  assert.deepEqual(await bindings(), [])
+})
+
 test('vega_waiting registers, lists, pauses, resumes and closes the waits of its own session', async () => {
   const { kernel, toolbox, bindings } = setup()
   assert.deepEqual((await toolbox.run('vega_waiting', { action: 'list' }, own)).waits, [])
@@ -189,7 +252,8 @@ test('vega_topics lists the working sessions with their cards and narrows them b
   const all = await toolbox.run('vega_topics', {}, { sessionId: WORK })
   assert.equal(all.ok, true)
   const sessions = all.sessions as unknown as Array<Record<string, unknown>>
-  assert.deepEqual(sessions.map(session => [session.sessionId, session.active, session.closed]), [[WORK, true, false], [OTHER, true, false]])
+  // A session idle for days is listed, as inactive: Vega does not hand a matter to it.
+  assert.deepEqual(sessions.map(session => [session.sessionId, session.active, session.closed]), [[WORK, true, false], [OTHER, true, false], ['sess-idle', false, false]])
   assert.equal(sessions.some(session => session.sessionId === MAIN || session.sessionId === 'sess-hidden'), false)
   const work = sessions[0]!
   assert.deepEqual([work.title, work.workspaceTitle, work.model, work.goal, work.tags, work.peers, work.open], ['结账页折扣计算', 'checkout', 'model-primary', '完成结账页折扣计算', ['折扣计算'], ['Alice'], ['联调时间']])
@@ -217,12 +281,11 @@ test('a turn woken by an event reaches the read-only tools only', async () => {
   assert.equal(kernel.delivered.length, 0)
 })
 
-test('the toolbox offers the five portable session tools with English schemas', async () => {
+test('the toolbox offers the six portable session tools with English schemas', async () => {
   const { toolbox } = setup()
   const offered = toolbox.schemas()
-  assert.deepEqual(offered.map(schema => schema.name), ['vega_status', 'vega_topics', 'vega_waiting', 'vega_forward', 'vega_handoff'])
+  assert.deepEqual(offered.map(schema => schema.name), ['vega_status', 'vega_topics', 'vega_session_read', 'vega_waiting', 'vega_forward', 'vega_handoff'])
   assert.equal((await toolbox.run('vega_search', {}, own)).code, 'INVALID_INPUT')
   assert.equal((await toolbox.run('vega_briefing', {}, own)).code, 'INVALID_INPUT')
   for (const schema of offered) assert.ok(/^[\x00-\x7f]*$/.test(schema.description), `${schema.name} is described in English`)
 })
-

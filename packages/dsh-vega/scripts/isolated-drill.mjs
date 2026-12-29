@@ -335,9 +335,10 @@ try {
   say(`[drill] CLI calls (${calls.length}): ${calls.filter((call) => !call.startsWith('event consume')).map((call) => call.split(' ').slice(0, 3).join(' ')).join(' | ')}`)
   say(`[drill] listeners started: ${calls.filter((call) => call.startsWith('event consume')).length}`)
   const lines = modelLog.join('').split('\n')
-  const routing = lines.flatMap((line, index) => line.includes('system: You route external events') ? [lines.slice(index, index + 12).find((item) => item.includes('answer: ')) ?? ''].filter(Boolean) : [])
-  for (const line of routing) say(`[drill] router answer of the model double: ${line.replace('[fake-model]   answer: ', '').slice(0, 200)}`)
-  if (!routing.length) fail('the router did not ask the model')
+  // Routing is binding-based: the session that follows the thread gets the reply, and no model is asked on the way.
+  const routing = lines.filter((line) => line.includes('system: You route external events')).length
+  say(`[drill] routing requests to the model double: ${routing} (0 expected: the binding routes)`)
+  if (routing.length) fail('the router asked the model: routing follows the bindings now')
   if (!events?.some(isInbound)) fail('no [VEGA INBOUND] frame reached the working session')
   for (const [index, event] of events.entries()) {
     if (!isInbound(event)) continue
@@ -354,6 +355,8 @@ try {
   if (ledger.state !== 'accepted' || ledger.sessionId !== sessionId || !frame || !textOf(frame.data.content).includes(REPLY_ID) || !textOf(frame.data.content).includes('cid-1')) {
     fail('the reply did not reach the working session as an accepted [VEGA INBOUND] frame with its origin')
   }
+  if (!textOf(frame.data.content).includes('Evidence for the match: "the session follows msg-out-1"')) fail('the frame does not name the binding that routed the reply')
+  if (!textOf(frame.data.content).includes('"thread":{"id":"cid-1"')) fail('the origin block of the frame does not name the thread')
 
   // 5. The owner asks the Vega conversation for a task: the turn of the task session is not the owner's, but it runs on the instruction the owner gave.
   step = 'delegate'
