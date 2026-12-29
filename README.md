@@ -26,8 +26,10 @@ recently (a one-to-one chat within the last day, other threads within hours),
 receives a `[VEGA INBOUND]` envelope with machine `ORIGIN` coordinates →
 everything else goes to the Vega main conversation, whose frame
 asks it to recall the working session itself (`vega_topics`, then
-`vega_session_read`) and hand the matter over with `vega_forward`, which binds
-the object to that session. No model is asked on the way. All enabled connectors run
+`vega_session_read`), names the sessions the index found on strong signals
+(an identifier in the message or thread, the sender among a session's peers)
+and hands the matter over with `vega_forward`, which binds the object to that
+session. No model is asked on the way. All enabled connectors run
 a non-blocking `preflight()` check on startup and surface actionable install or
 sign-in hints in both the Settings drawer and a deduplicated main-chat notice.
 

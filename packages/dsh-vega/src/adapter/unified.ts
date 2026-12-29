@@ -69,6 +69,7 @@ export async function createUnifiedStack(options: UnifiedStackOptions): Promise<
     ports,
     router,
     mainSession,
+    candidates: () => index.candidates(),
     ...(options.connector ? { connector: options.connector } : {}),
     ...(options.hooks ? { hooks: options.hooks } : {}),
   })

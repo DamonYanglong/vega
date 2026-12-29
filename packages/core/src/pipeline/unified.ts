@@ -22,6 +22,8 @@ import { composeInboundEnvelope, isHeld } from './envelope.js'
 import type { InboundInput, InboundTarget } from './envelope.js'
 import { settleReplies } from '../bindings.js'
 import { BINDINGS_TABLE } from '../routing/topicIndex.js'
+import { recallCandidates } from '../routing/candidates.js'
+import type { RecallCandidate, TopicCandidate } from '../routing/candidates.js'
 import { isUnsafeEvent } from '../security/unsafe.js'
 import { EVENT_LEDGER_TABLE, THREAD_ROUTES_TABLE, threadRouteKey } from '../contracts/pipeline.js'
 import type { ThreadRoute } from '../contracts/pipeline.js'
@@ -36,6 +38,8 @@ export interface UnifiedPipelineOptions {
   mainSession(): Promise<string | undefined>
   /** Looks the emitting connector up, for thread context. */
   connector?(connectorId: string): EventConnector | undefined
+  /** The working sessions the router reads; when an event goes to the main session, the index names the ones that may own it in the frame. */
+  candidates?(): Promise<TopicCandidate[]>
   hooks?: PipelineHooks
   /** Replaces the delivered payload; tests and hosts with their own frame use it. */
   compose?: (input: InboundInput) => DeliverPayload
@@ -211,6 +215,10 @@ export class UnifiedEventPipeline {
     }
     if (decisions.length !== events.length) decisions = events.map(() => ({ verdict: 'uncertain' }))
     const acks: EventAck[] = []
+    // The frame to the main session names the sessions the index found on strong signals, so the recall does not depend on the model's memory.
+    const recall = this.#options.candidates && decisions.some(decision => decision.verdict !== 'update')
+      ? await this.#recall(events, context)
+      : []
     // Consecutive events with the same destination travel in one message.
     let group: VegaEvent[] = []
     let target: InboundTarget | undefined
@@ -224,13 +232,26 @@ export class UnifiedEventPipeline {
       const decision = decisions[index]!
       const next: InboundTarget = decision.verdict === 'update' && decision.sessionId
         ? { kind: 'work', sessionId: decision.sessionId, ...(decision.evidence ? { evidence: decision.evidence } : {}) }
-        : { kind: 'main', reason: decision.verdict === 'uncertain' ? 'routing was uncertain' : 'no working session is bound to this thread' }
+        : { kind: 'main', reason: decision.verdict === 'uncertain' ? 'routing was uncertain' : 'no working session is bound to this thread', ...(recall.length ? { recall } : {}) }
       if (!target || target.kind !== next.kind || (target.kind === 'work' && next.kind === 'work' && target.sessionId !== next.sessionId)) await send()
       target = next
       group.push(event)
     }
     await send()
     return acks
+  }
+
+  /** The sessions that may own the batch; a failing index leaves the frame without the block, never without the event. */
+  async #recall(events: VegaEvent[], context: ThreadContextItem[]): Promise<RecallCandidate[]> {
+    const candidates = this.#options.candidates
+    if (!candidates || !events.length) return []
+    try {
+      const now = Math.max(...events.map(event => event.timestamp))
+      return recallCandidates({ candidates: await candidates(), events, context, now })
+    } catch {
+      this.#options.ports.log?.('warn', 'pipeline: the index did not answer, the frame names no candidate')
+      return []
+    }
   }
 
   /** Closes the waits of the session on the thread and on the senders of the events that reached it. */
