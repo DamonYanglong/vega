@@ -307,8 +307,9 @@ async function confirm(deps: ConfirmDeps, input: ConfirmInput): Promise<ConfirmR
     }
     // When the peer's open ID cannot be resolved, keep the credential but only accept reference matches
   } else {
-    // `--group` pointed at a one-to-one chat and this is not a quoted reply: the peer cannot be determined
-    return ignored('group-flag-on-single-chat')
+    // The conversation was named by its id (`--conversation-id`, `--group`, …) and turns out to be a one-to-one chat: the
+    // conversation itself is the evidence and its title names the peer. The open ID stays unknown; what comes back is
+    // routed by the conversation, so nothing is guessed here.
   }
   if (peerId === sender) return ignored('sender-mismatch')
   return { kind: 'artifact', artifact: { ...base, chatType: 'o2o', ...(peerId !== undefined ? { peerId } : {}) }, selfOpenId: sender }
