@@ -339,3 +339,34 @@ test('a group the owner lists is a whitelist: an ordinary message of that group 
   // The recall instruction is the same whether or not the index named a session.
   assert.match(mentionLines[4]!, /^Recall: find the session that works on this matter and hand it over now, in this turn\. Start with vega_topics, always: /)
 })
+
+test('a direct chat of an ignored sender is dropped at the connector: no ledger row, nothing delivered; a direct chat of another sender reaches the Vega conversation', { timeout: 70_000 }, async t => {
+  const now = Date.now()
+  const card = '服务商报价已返回，询价结果ID：27990'
+  const question = '联调时间定在周五可以吗？'
+  // Both direct chats arrive on the one-to-one subscription; the name of the first sender is on the deny-list of the configuration.
+  const fake = await installFakeDws({
+    events: [
+      { type: 'user_im_message_receive_o2o_all', require_key: 'user_im_message_receive_o2o_all', event_id: 'evt-o2o-1', message_id: 'msg-o2o-robot', conversation_id: 'cid-dm-robot',
+        sender: '课代表泡泡', sender_open_dingtalk_id: 'openid-robot-0002', subscribe_id: 'sub-user_im_message_receive_o2o_all', create_time: 'at-emission', content: card },
+      { type: 'user_im_message_receive_o2o_all', require_key: 'user_im_message_receive_o2o_all', event_id: 'evt-o2o-2', message_id: 'msg-o2o-peer', conversation_id: 'cid-dm-peer',
+        sender: '测试同事丁', sender_open_dingtalk_id: 'openid-peer-0003', subscribe_id: 'sub-user_im_message_receive_o2o_all', create_time: 'at-emission', content: question },
+    ],
+  })
+  const host = fakeHost({ dws: fake, sessions: [workSession(now)], answer: '[{"id":"m1","verdict":"none"}]' })
+  t.after(async () => { await host.dispose(); await new Promise(resolve => setTimeout(resolve, 200)); await fake.cleanup() })
+  await apply(host, fake, t, { connectionMode: 'configured', listen: { o2o: true, atMe: false, groups: [], ignoreSenders: [' 课代表泡泡 '] } })
+  await until(() => status(host), snapshot => snapshot.listeners.length === 1 && snapshot.listeners[0]!.ready, 'the direct listener', 10_000)
+
+  const dotId = host.created[0]!.id
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  const frame = (await until(() => host.delivered.find(item => item.sessionId === dotId && textOf(item.message).startsWith('[VEGA INBOUND') && textOf(item.message).includes(question)),
+    item => item !== undefined, 'the direct chat of the other sender (a direct chat waits out its merge window of 20 seconds)', 45_000))!
+  assert.match(textOf(frame.message), /\] @测试同事丁: 联调时间定在周五可以吗？/)
+  // The card was released first; what the listener dropped leaves no trace anywhere the host shows or stores.
+  await new Promise(resolve => setTimeout(resolve, 600))
+  assert.equal(JSON.stringify(host.delivered).includes(card), false, 'the card reached no session')
+  assert.deepEqual(host.rows<Delivery>('event_ledger').map(([, row]) => row.messageId), ['msg-o2o-peer'], 'the card leaves no ledger row')
+  assert.equal(JSON.stringify([...host.rows('meta'), ...host.rows('thread_routes'), ...host.rows('bindings'), ...host.rows('insights'), ...host.rows('briefings')]).includes(card), false)
+  assert.equal(JSON.stringify(host.ctx.logger.entries).includes(card), false, 'the text of the card is never logged')
+})

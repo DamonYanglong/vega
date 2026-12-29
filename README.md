@@ -80,6 +80,12 @@ all-groups permission required) and enters the Vega conversation, whose frame
 names the session that posted in the group; the conversation hands it over
 with `vega_forward`. Unlisted groups are
 not subscribed for regular messages, while @-mentions in any group still arrive.
+
+**Ignored direct-chat senders** are listed in the same panel when direct
+messages are on (names or ids, up to 50, exact match after normalization). A
+direct chat of a listed sender is dropped by the connector as it arrives: no
+ledger row, nothing to the pipeline or the Vega conversation. The same sender
+in a group is not affected.
 Conversations, delegated tasks and event wake-ups use model quota.
 
 ## Security and prompt injection

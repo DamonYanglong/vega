@@ -154,8 +154,12 @@ test('拒绝关闭所有范围、超出白名单上限、旧版旁听字段、�
   assert.ok(connectionCommand.safeParse(ok).success)
   assert.ok(connectionCommand.safeParse({ action: 'connect', revision: 'r', account: 'b'.repeat(64), o2o: false, atMe: false, groupIds: ['cid-work'] }).success)
   assert.ok(connectionCommand.safeParse({ action: 'connect', revision: 'r', account: 'b'.repeat(64), o2o: true, atMe: false }).success)
+  assert.ok(connectionCommand.safeParse({ action: 'connect', revision: 'r', account: 'b'.repeat(64), ...scope, ignoreSenders: ['课代表泡泡', 'ou-bot-0002'] }).success)
   for (const arg of [
     { o2o: false, atMe: false, groupIds: [] },
+    { ignoreSenders: [''] },
+    { ignoreSenders: ['x'.repeat(65)] },
+    { ignoreSenders: Array.from({ length: 51 }, (_, index) => `sender-${index}`) },
     { groupIds: ['bad id'] },
     { groupIds: Array.from({ length: MAX_WHITELIST_GROUPS + 1 }, (_, index) => `cid-${index}`) },
     { allGroups: true },
@@ -222,6 +226,34 @@ test('群列表发现识别免打扰群标记，去重保存白名单，并无�
   })
   const legacyInclude = await boot()
   assert.deepEqual(legacyInclude.active?.choice.groupIds, ['cid-work'])
+})
+
+test('单聊发送人黑名单随监听范围保存：归一化去重后写入并回到视图，旧记录没有该字段时为空，脏记录读出时同样清洗', async () => {
+  const { boot, table } = controller()
+  const { source } = await boot()
+  const initial = await source.request()
+  assert.deepEqual(initial.ignoreSenders, [], 'nothing is ignored before the owner names anyone')
+
+  // 1. Names and ids are normalized (NFKC, trimmed) and deduplicated before they are stored; the view returns the clean list.
+  const saved = await source.request({
+    action: 'connect', revision: initial.revision, account: initial.accounts[0].id, o2o: true, atMe: true,
+    ignoreSenders: [' 课代表泡泡 ', '课代表泡泡', 'Ａｌｉｃｅ', 'ou-bot-0002'],
+  })
+  assert.deepEqual(saved.ignoreSenders, ['课代表泡泡', 'Alice', 'ou-bot-0002'])
+  const linked = await boot()
+  assert.deepEqual(linked.active?.choice.ignoreSenders, ['课代表泡泡', 'Alice', 'ou-bot-0002'])
+
+  // 2. A record written before the deny-list existed has no entries and is otherwise unchanged.
+  const stored = JSON.parse(table.get('ding-connection:v1')!.value) as { revision: string; binding: Record<string, unknown> & { ignoreSenders?: string[] } }
+  const { ignoreSenders: _dropped, ...older } = stored.binding
+  table.set('ding-connection:v1', { value: JSON.stringify({ ...stored, binding: older }) })
+  const legacy = await boot()
+  assert.deepEqual([legacy.active?.choice.ignoreSenders, legacy.active?.choice.groupIds, legacy.active?.choice.o2o], [[], [], true])
+
+  // 3. Whatever an older or foreign build left in the field is cleaned the same way on the way out.
+  table.set('ding-connection:v1', { value: JSON.stringify({ ...stored, binding: { ...older, ignoreSenders: [' 课代表泡泡 ', 'x'.repeat(200), 7, ''] } }) })
+  const messy = await boot()
+  assert.deepEqual(messy.active?.choice.ignoreSenders, ['课代表泡泡'])
 })
 
 test('显式宿主管理不误报停用，也不展示或修改保存的个人选择', async () => {

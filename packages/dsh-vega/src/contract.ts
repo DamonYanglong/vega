@@ -265,4 +265,4 @@ export const DEFAULT_ARTIFACT_TTL_MS = 24 * 3600_000
 /** How far an event may lag the checkpoint before it counts as stale, in ms. */
 export const DEFAULT_STALE_AFTER_MS = 48 * 3600_000
 /** Listening scope for a host with an explicit configuration. */
-export const DEFAULT_LISTEN: { o2o: boolean; atMe: boolean; groups: string[] } = { o2o: true, atMe: true, groups: [] }
+export const DEFAULT_LISTEN: { o2o: boolean; atMe: boolean; groups: string[]; ignoreSenders: string[] } = { o2o: true, atMe: true, groups: [], ignoreSenders: [] }

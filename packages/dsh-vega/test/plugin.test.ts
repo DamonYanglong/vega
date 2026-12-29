@@ -387,7 +387,7 @@ test('Config schema: an empty input gives the defaults, a partial input is compl
   assert.deepEqual([carried.topicRouting, carried.followupWindowMs, older.dot.taskRelay, older.listen], [true, 1, 'wake', DEFAULT_PLUGIN_CONFIG.listen])
   assert.equal('observation' in DEFAULT_PLUGIN_CONFIG, false)
   const partial = validate({ listen: { groups: ['cid-demo'] }, dwsCommand: '/opt/bin/dws' })
-  assert.deepEqual(partial.listen, { o2o: true, atMe: true, groups: ['cid-demo'] })
+  assert.deepEqual(partial.listen, { o2o: true, atMe: true, groups: ['cid-demo'], ignoreSenders: [] })
   assert.equal(partial.dwsCommand, '/opt/bin/dws')
   assert.equal(partial.commandTimeoutMs, DEFAULT_PLUGIN_CONFIG.commandTimeoutMs)
   const yml = await readFile(new URL('../../cordis.patch.yml', import.meta.url), 'utf8')

@@ -135,7 +135,7 @@ test('中英文连接页按需授权，披露直达唤醒与费用说明，账�
     const view = renderStatus({}, language)
     const rendered = view.draw()
     assert.doesNotMatch(rendered, /opaque-key/)
-    assert.equal(view.inputs().length, 3)
+    assert.equal(view.inputs().length, 4, 'the three scope checkboxes and the deny-list field')
     assert.match(rendered, language === 'zh' ? /唤醒会话分析原文.*费用/ : /wake a session and may incur model charges/)
     view.click(language === 'zh' ? '确认并开始监听' : 'Confirm and start listening')
     assert.deepEqual(structuredClone(view.submitted), [{
@@ -275,4 +275,21 @@ test('白名单群选择器支持勾选、空选提示、免打扰标记与已�
     assert.doesNotMatch(whitelistedSummary, /opaque-key/)
     assert.match(whitelistedSummary, lang === 'zh' ? /指定群普通消息（白名单 1 个群）/ : /Whitelisted group messages \(1 groups\)/)
   }
+})
+
+test('黑名单输入随草稿回填，确认时拆分去重后随命令提交；超限或单条过长不能提交，不听单聊时不提交也不校验', () => {
+  const { dingDraft, dingChange, dingConsent, parseIgnoreSenders } = inspect('{ dingDraft, dingChange, dingConsent, parseIgnoreSenders }')
+  const draft = dingDraft({ ...setup, ignoreSenders: ['课代表泡泡', 'ou-bot-0002'] })
+  assert.equal(draft.ignoreText, '课代表泡泡, ou-bot-0002', 'a stored list is shown comma-separated')
+  assert.deepEqual(structuredClone(parseIgnoreSenders(' 课代表泡泡，课代表泡泡、Alice;Bob\n ou-x ')), { list: ['课代表泡泡', 'Alice', 'Bob', 'ou-x'], invalid: false }, 'comma, ideographic comma, ideographic full stop, semicolon and newline all separate')
+  const listed = dingChange(draft, 'ignoreText', ' 课代表泡泡，课代表泡泡、Alice ')
+  assert.deepEqual(structuredClone(dingConsent(setup, listed).ignoreSenders), ['课代表泡泡', 'Alice'], 'trimmed and deduplicated, in the order typed')
+  assert.equal(dingConsent(setup, dingChange(draft, 'ignoreText', 'x'.repeat(65))), null, 'an entry longer than 64 characters cannot be saved')
+  assert.equal(dingConsent(setup, dingChange(draft, 'ignoreText', Array.from({ length: 51 }, (_, i) => `s${i}`).join(','))), null, 'more than 50 senders cannot be saved')
+  const off = dingChange(dingChange(draft, 'o2o', false), 'ignoreText', 'x'.repeat(65))
+  const command = dingConsent(setup, off)
+  assert.equal(command !== null && 'ignoreSenders' in command, false, 'direct chats off: the list is neither sent nor validated')
+  assert.deepEqual(structuredClone(dingConsent({ ...setup, ignoreSenders: ['课代表泡泡'] }, dingChange(draft, 'ignoreText', '')).ignoreSenders), [], 'emptying the field clears a stored list')
+  const bundleHasField = bundle.includes("t('dingIgnore')") && bundle.includes('dingIgnoreInvalid')
+  assert.equal(bundleHasField, true, 'the scope form renders the field and its validation message')
 })
