@@ -28,7 +28,8 @@ const REPOSITORY_PATH = /^[a-z0-9][a-z0-9_.-]*(?:\/[a-z0-9][a-z0-9_.-]*)+(?:[!#]
 export const BINDINGS_TABLE = 'bindings'
 export const DEFAULT_ACTIVE_WINDOW_MS = 48 * 3_600_000
 /** How long a thread stays attached to the working session that last took it. */
-export const THREAD_WINDOW_MS = 4 * 3_600_000
+/** Thread routes are read back up to a day: a one-to-one chat continues the next morning, and the window is applied per kind of thread where the routes are used. */
+export const THREAD_WINDOW_MS = 24 * 3_600_000
 const EXCERPTS_MAX = 6
 const TITLE_MAX = 80
 const FIRST_SWEEP_MS = 15_000
@@ -388,4 +389,3 @@ function searchText(card: TopicCard): string {
   return [card.title, card.goal, ...card.tags, ...card.anchors, ...card.peers, ...card.waits.map(wait => wait.question),
     ...card.bindings.map(binding => `${binding.kind} ${binding.connector} ${binding.key} ${binding.summary ?? ''}`)].join(' ')
 }
-

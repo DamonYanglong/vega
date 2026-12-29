@@ -149,6 +149,8 @@ export interface EventTurnProof {
   connector: string
   eventType: string
   thread?: { id: string; kind?: string; title?: string }
+  /** Display name of the sender, as the frame's first message line names it; the hand-over answers the target's waits on that sender. */
+  sender?: string
 }
 
 export interface SessionPort {

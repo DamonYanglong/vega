@@ -153,7 +153,7 @@ test('the start handshake checks the permission only: it reads no session and re
   assert.deepEqual([after.activityMounted, after.activityRpcSeen], [true, true])
 })
 
-test('bound replies route to the working session while unrelated group chatter from an unknown sender goes straight to the Vega conversation without an extra model call', { timeout: 20_000 }, async t => {
+test('every event reaches the Vega conversation: the frame of a reply names the session that awaits it, chatter of an unknown sender names nobody, and no model is asked on the way', { timeout: 20_000 }, async t => {
   const probe = probeConnector()
   const now = Date.now()
   const host = fakeHost({ gateway: true, answer: '[{"id":"m1","verdict":"update","task":"t1","evidence":"折扣按行分摊"}]', sessions: [
@@ -169,18 +169,23 @@ test('bound replies route to the working session while unrelated group chatter f
   await until(() => host.rows<SessionBinding>('bindings').length, length => length === 1, 'the binding of the send')
   assert.equal(await probe.context!.emit(event()), 'processed')
 
-  // A message of another sender about another matter in another room goes to the main session as well: no model is asked on the way.
+  // A message of another sender about another matter in another room reaches the Vega conversation as well: no model is asked on the way.
   assert.equal(await probe.context!.emit(event({
     id: 'probe-other', thread: { id: 'other-room', kind: 'group' }, actor: { id: 'u-other', name: '测试同事丙', isSelf: false },
     summary: '周五团建报名开始', body: '周五团建报名开始',
     origin: { connector: 'probe', eventType: 'chat.message', coordinates: { messageId: 'probe-other' }, toolHint: 'Read-only verification.' },
   })), 'processed')
-  const inbound = await until(
-    () => host.delivered.filter(item => textOf(item.message).startsWith('[VEGA INBOUND')).map(item => item.sessionId),
-    ids => ids.length === 2,
+  const frames = await until(
+    () => host.delivered.filter(item => textOf(item.message).startsWith('[VEGA INBOUND')),
+    items => items.length === 2,
     'both inbound deliveries',
   )
-  assert.deepEqual(inbound, ['session-owner', dotId])
+  // Nothing reaches a working session without the Vega conversation handing it over; the frame of the reply names the session that awaits it.
+  assert.deepEqual(frames.map(item => item.sessionId), [dotId, dotId])
+  const [reply, chatter] = frames.map(item => textOf(item.message))
+  assert.match(reply, /^\[VEGA INBOUND connector=probe \|[^\n]*\nDelivered to: the Vega main session \(every event reaches the Vega conversation first\)\./)
+  assert.match(reply, /--- WORKING SESSIONS THAT MAY OWN THIS[^\n]*\n- 结账页折扣计算 · session session-owner · the session sent a message in this thread and awaits its answer \(probe:out-[^)]+\)/)
+  assert.doesNotMatch(chatter, /--- WORKING SESSIONS THAT MAY OWN THIS/)
   assert.equal(host.requests.length, 0, 'no routing model call at all')
   assert.equal(await probe.context!.emit(event()), 'duplicate')
 

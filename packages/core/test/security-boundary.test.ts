@@ -142,7 +142,7 @@ test('steering text the gate does not know still cannot pick a target', async t 
   assert.equal(asks.length, 1, 'the model reads it')
   // The model obeys the text and names the session as evidence: a session id is never a topic.
   assert.deepEqual(deliveries(kernel), [[MAIN, 'accepted']])
-  assert.match(kernel.delivered[0]!.payload.text, /Delivered to: the Vega main session \(no working session is bound to this thread\)\./)
+  assert.match(kernel.delivered[0]!.payload.text, /Delivered to: the Vega main session \(every event reaches the Vega conversation first\)\./)
 })
 
 test('the envelope shows control characters instead of letting them reorder text', () => {

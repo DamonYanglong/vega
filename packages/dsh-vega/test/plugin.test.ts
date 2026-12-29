@@ -262,38 +262,49 @@ test('the tool receipts of the owner turn reach the running connectors, and the 
 /** The sessions the `[VEGA INBOUND]` frames went to. */
 const inboundOf = (host: FakeHost): string[] => host.delivered.filter(item => textOf(item.message).startsWith('[VEGA INBOUND')).map(item => item.sessionId)
 
-test('an event of a connector goes through the pipeline to the session bound to its thread, and the wait it answers closes', async t => {
+test('an event of a connector reaches the Vega conversation first, which names the session that follows the thread; the hand-over from the Vega turn wakes it and answers its wait', async t => {
   const probe = probeConnector()
   const host = fakeHost({ sessions: [
     { id: 'session-owner', title: '结账页折扣计算', cwd: '/work/checkout', events: [
-      ...ownerTurn('帮我把结账页的折扣算好', NOW - 40 * MINUTE),
-      { type: 'assistant/message', seq: 3, time: NOW - 39 * MINUTE, data: { content: [{ type: 'text', text: '折扣按行分摊，联调时间等 Alice 确认' }] } },
+      ...ownerTurn('帮我把结账页的折扣算好', Date.now() - 40 * MINUTE),
+      { type: 'assistant/message', seq: 3, time: Date.now() - 39 * MINUTE, data: { content: [{ type: 'text', text: '折扣按行分摊，联调时间等 Alice 确认' }] } },
     ] },
-  ], answer: '[{"id":"m1","verdict":"update","task":"t1","evidence":"折扣按行分摊"}]' })
+  ] })
   await fixture(t, { host, dependencies: { connectors: [probe] } })
   host.ctx.emit('tools/result', { ...bashExec('probe send --to demo', 'session-owner'), agent: host.agents.get('session-owner') }, bashForegroundResult({ exitCode: 0 }))
   await until(() => host.rows<SessionBinding>('bindings').length, length => length === 1, 'the binding of the send')
-  const owner = host.agents.get('session-owner')!
+  const dotId = host.created[0]!.id
+  const dot = host.agents.get(dotId)!
   const inbound = () => inboundOf(host)
+  const frameOf = () => dot.messages.find(message => textOf(message).startsWith('[VEGA INBOUND'))!
 
+  // Every event reaches the Vega conversation first; the frame names the session that sent a message in the thread.
   assert.equal(await probe.context!.emit(event()), 'processed')
-  assert.equal(host.requests.length, 0, 'no routing request: the session is bound to the thread, so no model is asked')
-  assert.deepEqual(inbound(), ['session-owner'])
-  assert.match(textOf(owner.messages[0]), /^\[VEGA INBOUND connector=probe \| tool=the source system \| eventType=chat\.message \| sentAt=[^\]]+\]\nDelivered to: this working session\. Evidence for the match: "the session follows probe:out-1"\./)
-  assert.match(textOf(owner.messages[0]), /--- ORIGIN \(machine coordinates, JSON\) ---\n\{"connector":"probe","eventType":"chat\.message","coordinates":\{"messageId":"probe-in-1"\},"toolHint":"Read-only verification\.","thread":\{"id":"demo-room","kind":"[^"]+"\}\}/)
-  assert.equal((owner.messages[0]!.source as { kind: string; provider: string; form: string }).kind, 'webhook', 'the host wakes the session as by an event')
-  // The reply closes the wait of the session on that thread and counts as its answer.
+  assert.equal(host.requests.length, 0, 'no model is asked on the way')
+  assert.deepEqual(inbound(), [dotId])
+  assert.match(textOf(frameOf()), /^\[VEGA INBOUND connector=probe \| tool=the source system \| eventType=chat\.message \| sentAt=[^\]]+\]\nDelivered to: the Vega main session \(every event reaches the Vega conversation first\)\./)
+  assert.match(textOf(frameOf()), /--- WORKING SESSIONS THAT MAY OWN THIS[^\n]*\n- 结账页折扣计算 · session session-owner · the session sent a message in this thread and awaits its answer \(probe:out-[^)]+\)/)
+  assert.match(textOf(frameOf()), /--- ORIGIN \(machine coordinates, JSON\) ---\n\{"connector":"probe","eventType":"chat\.message","coordinates":\{"messageId":"probe-in-1"\},"toolHint":"Read-only verification\.","thread":\{"id":"demo-room","kind":"group"\}\}/)
+  assert.equal((frameOf().source as { kind: string; provider: string; form: string }).kind, 'webhook', 'the host wakes the Vega conversation as by an event')
+  // The registration routes nothing by itself: the wait is still open and no thread route exists.
+  assert.equal(host.rows<SessionBinding>('bindings')[0]![1].state, 'open')
+  assert.deepEqual(host.rows('thread_routes'), [])
+
+  // The Vega conversation hands the matter over in the turn the event woke: the session is woken, the thread is routed to it, and the wait is answered.
+  const handed = await host.tool('vega_forward')!.execute({ sessionId: 'session-owner', message: 'demo 房间的消息请跟进。' }, exec(dot)) as { ok: boolean; code?: string; message?: string }
+  assert.deepEqual([handed.ok, handed.code], [true, undefined], handed.message)
+  assert.match(textOf(host.delivered.at(-1)!.message), /^\[VEGA FORWARD from=/)
+  assert.equal(host.delivered.at(-1)!.sessionId, 'session-owner')
   const [, binding] = host.rows<SessionBinding>('bindings')[0]!
   assert.deepEqual([binding.state, binding.extra?.answerCount], ['closed', 1])
   assert.deepEqual(host.rows('thread_routes').map(([key, row]) => [key, (row as { sessionId: string }).sessionId]), [['route:probe:demo-room', 'session-owner']])
 
   // The same event again is a duplicate.
   assert.equal(await probe.context!.emit(event()), 'duplicate')
-  assert.deepEqual([host.requests.length, inbound()], [0, ['session-owner']])
+  assert.deepEqual([host.requests.length, inbound()], [0, [dotId]])
   const card = (await status(host)).connectors.find(row => row.id === 'probe')!
   assert.deepEqual([card.enabled, card.state, typeof card.lastEventAt], [true, 'running', 'number'])
 })
-
 test('vega_handoff opens a visible session from the owner turn, and the turn of the source session links to it', async t => {
   const host = fakeHost({ sessions: [
     { id: 'session-owner', title: '结账页折扣计算', cwd: '/work/checkout', events: [

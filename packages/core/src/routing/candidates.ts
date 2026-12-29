@@ -109,40 +109,57 @@ export interface RecallCandidate {
 }
 
 /**
- * The sessions that may own an event on strong signals only: an identifier of the session (transcript or card) occurs in
- * the message or in the thread, the sender is one of its peers, or it waits for an answer from the sender. Weak signals
- * such as shared words are left to the model, which reads the candidates with `vega_session_read`.
+ * The sessions that may own an event on strong signals only: the message quotes one the session sent, the session
+ * holds an open registration for the thread or the object, it took the thread recently, an identifier of the session
+ * (transcript or card) occurs in the message or in the thread, the sender is one of its peers, or it waits for an
+ * answer from the sender. Weak signals such as shared words are left to the model, which reads the candidates with
+ * `vega_session_read` and hands the matter over with `vega_forward`. Registrations route nothing by themselves.
  */
-export function recallCandidates(input: PrefilterInput, limit = 3): RecallCandidate[] {
-  const { candidates, events, context } = input
+export function recallCandidates(input: PrefilterInput, limit = 4): RecallCandidate[] {
+  const { candidates, events, context, now } = input
   if (!events.length) return []
   const first = events[0]!
   const said = equiv(saidOf(events))
   const contextSaid = equiv(context.filter(item => !isUnsafeText(item.text)).map(item => item.text).join(' '))
   const sender = first.actor?.name ?? first.actor?.id
+  const quoted = first.thread?.replyToId
   const scored: Array<RecallCandidate & { score: number }> = []
   for (const candidate of candidates) {
-    if (!candidate.routable) continue
     const profile = candidate.profile
     const why: string[] = []
-    const anchors = [...new Set([...candidate.anchors, ...(profile?.anchors ?? []), ...(profile?.tags.filter(strongAnchor) ?? [])])]
+    // The registrations: a quoted message of the session is the strongest signal; an open registration on the thread or the object is next.
+    // An open registration is the session's own claim whatever its activity; the other signals need a session that is still active.
+    const open = candidate.bindings.filter(binding => binding.state === 'open')
+    const quotes = quoted !== undefined && open.some(binding => binding.key === quoted)
+    if (quotes) why.push('the message quotes a message the session sent')
+    for (const binding of open.filter(item => boundToEvent(item, first)).slice(0, 2)) {
+      why.push(binding.kind === 'outbound_message' ? `the session sent a message in this thread and awaits its answer (${binding.key})` : `the session follows ${binding.key}`)
+    }
+    if (!why.length && !candidate.routable) continue
+    // The thread: a session that took it recently is a candidate when nothing stronger names one.
+    const took = activeThreadFor(candidate, first, now) !== undefined
+    if (took) why.push(`the session took this thread within the last ${first.thread?.kind === 'dm' ? 'day' : 'hours'}`)
+    // Identifiers of the transcript and of the card, in the message or in the thread.
+    const anchors = [...new Set([...candidate.anchors, ...(profile?.anchors ?? []), ...(profile?.tags ?? [])])]
     const identifiers = anchors.filter(anchor => {
       const key = equiv(anchor.trim())
-      return key.length >= 3 && (said.includes(key) || contextSaid.includes(key))
+      return strongAnchor(anchor) && (said.includes(key) || contextSaid.includes(key))
     })
     for (const anchor of identifiers.slice(0, 2)) why.push(`identifier ${anchor.trim()} ${said.includes(equiv(anchor.trim())) ? 'in the message' : 'in the thread'}`)
+    // The sender among the session's peers, and the session's open questions to that sender.
     const peers = [...(profile?.peers ?? []), ...candidate.bindings.map(binding => binding.peer ?? '')]
     const peer = sender !== undefined && namedIn(sender, peers)
     if (peer) why.push(`${sender} is a peer of the session`)
     const expecting = sender === undefined ? [] : candidate.expectations.filter(item => item.peer !== undefined && namedIn(sender, [item.peer]))
     if (expecting.length) why.push(`the session waits for ${expecting.length === 1 ? 'an answer' : 'answers'} from ${sender}`)
     if (!why.length) continue
+    const registered = why.some(item => item.startsWith('the session follows') || item.startsWith('the session sent'))
     scored.push({
       sessionId: candidate.sessionId,
       title: candidate.title,
       ...(profile?.goal && !isUnsafeText(profile.goal) ? { goal: snippet(profile.goal, 160) } : {}),
       why,
-      score: identifiers.length * 3 + (peer ? 2 : 0) + expecting.length,
+      score: (quotes ? 6 : 0) + identifiers.length * 3 + (expecting.length ? 2 : 0) + (peer ? 2 : 0) + (registered ? 2 : 0) + (took ? 1 : 0),
     })
   }
   return scored

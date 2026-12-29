@@ -652,6 +652,13 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
     const waiters: Array<() => void> = []
     const scope: FakeScope = { sections: [], contexts: [], tools: new Map() }
     const take = (list: unknown[], item: unknown) => () => { const index = list.indexOf(item); if (index >= 0) list.splice(index, 1) }
+    const enter = (message: UserMessage) => {
+      const log = events[id] ?? (events[id] = [])
+      // Like the host: a delivery to an idle session starts a turn of its own; a busy session reads it when its turn ends.
+      if (agent.status === 'idle') log.push({ type: 'turn/start', seq: log.length + 1, time: Date.now() })
+      const text = (message.content ?? []).filter(part => part.type === 'text').map(part => part.text ?? '').join('\n')
+      log.push({ type: 'user/message', seq: log.length + 1, time: Date.now(), data: { role: 'user', source: { kind: 'webhook', provider: 'vega', form: 'notice', summary: (message.source as { summary?: string } | undefined)?.summary }, content: [{ type: 'text', text }] } })
+    }
     const agent: FakeHostAgent = {
       id,
       session: { id, get seq() { return events[id]!.length }, readEvents: async (from, to) => events[id]!.slice(from, to) },
@@ -659,9 +666,10 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
       model: { current: () => ({ ...route }) },
       messages: [],
       injected: [],
-      followup(message) { agent.messages.push(message); agent.status = 'running'; delivered.push({ sessionId: id, message, how: 'followup' }) },
-      steer(message) { agent.messages.push(message); delivered.push({ sessionId: id, message, how: 'steer' }) },
-      inject(message) { agent.injected.push(message); delivered.push({ sessionId: id, message, how: 'inject' }) },
+      // Like the host: what Vega delivers also enters the session's log as a webhook message, which is what makes the session's turn an event turn.
+      followup(message) { enter(message); agent.messages.push(message); agent.status = 'running'; delivered.push({ sessionId: id, message, how: 'followup' }) },
+      steer(message) { enter(message); agent.messages.push(message); delivered.push({ sessionId: id, message, how: 'steer' }) },
+      inject(message) { enter(message); agent.injected.push(message); delivered.push({ sessionId: id, message, how: 'inject' }) },
       whenIdle() { return agent.status === 'idle' ? Promise.resolve() : new Promise<void>(resolve => { waiters.push(resolve) }) },
       settleIdle() { agent.status = 'idle'; while (waiters.length) waiters.shift()!() },
       scope,

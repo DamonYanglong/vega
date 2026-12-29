@@ -2,12 +2,14 @@
  * Composition root of the unified stack on this host: the kernel services
  * wired to the `HarnessPorts` adapter.
  *
- *   connectors → UnifiedEventPipeline → BindingRouter (over TopicIndex) → bound session, else the main session
+ *   connectors → UnifiedEventPipeline → VegaFirstRouter → the main session, every event
  *   tools      → PortableToolbox (status, topics, session_read, waiting, forward, handoff)
  *
- * The main session does the recall an unbound event needs: it searches the
- * working sessions, reads the candidates and hands the matter over with
- * `vega_forward`, which binds the object of the event to the target.
+ * The main session decides where an event goes: the frame names the working
+ * sessions the index found on strong signals, the conversation reads the
+ * candidates and hands the matter over with `vega_forward`. Registrations and
+ * thread routes feed those signals; nothing reaches a working session without
+ * that decision.
  *
  * Nothing here starts a connector or registers a tool by itself: `plugin.ts`
  * hands `pipeline.ingest` to the `VegaRuntime`, and binds the portable tools
@@ -16,7 +18,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import {
-  BindingRouter, HandoffService, PortableToolbox, TopicIndex, TopicProfileStore, UnifiedEventPipeline,
+  HandoffService, PortableToolbox, TopicIndex, TopicProfileStore, UnifiedEventPipeline, VegaFirstRouter,
 } from '@vega/core'
 import { TOPIC_PROFILES_TABLE } from '@vega/core'
 import type { EventConnector, EventRouter, HarnessPorts, PipelineHooks } from '@vega/core'
@@ -62,8 +64,8 @@ export async function createUnifiedStack(options: UnifiedStackOptions): Promise<
   const fastModel = options.fastModel?.trim() || HOST_DEFAULT_FAST_MODEL
   const profiles = new TopicProfileStore(await ports.storage.table(TOPIC_PROFILES_TABLE))
   const index = new TopicIndex({ ports, profiles, fastModel, exclude })
-  // No model on the way: an event goes to the session bound to it, otherwise to the main session (see the file header).
-  const router = new BindingRouter({ candidates: () => index.candidates(), now: () => ports.now() })
+  // Every event reaches the main session; the frame names the candidates the index found (see the file header).
+  const router = new VegaFirstRouter()
 
   const pipeline = new UnifiedEventPipeline({
     ports,

@@ -10,11 +10,14 @@
  *   The answer is the JSON array it asks for: a message continues the task
  *   that holds an outbound record, with a phrase of its quote as evidence.
  * - the Vega conversation (`You are Vega,`): a greeting when it was just
- *   created, an acknowledgement of a task result or of an external message,
- *   `vega_task` when the owner asks for a task (the task asks another group
- *   to accept the fourth part), a short answer otherwise.
- * - a working session or a task session: an inbound frame (`[VEGA INBOUND`)
- *   gets a summary of the reply; a turn without a tool result calls the
+ *   created, an acknowledgement of a task result, `vega_task` when the owner
+ *   asks for a task (the task asks another group to accept the fourth part),
+ *   a short answer otherwise. An inbound frame (`[VEGA INBOUND`) that names
+ *   a session in its candidate block is handed over with `vega_forward` to
+ *   that session; one that names nobody is acknowledged.
+ * - a working session or a task session: a hand-over of the Vega
+ *   conversation (`[VEGA FORWARD`) gets a summary of the reply it carries;
+ *   a turn without a tool result calls the
  *   `bash` tool of DSH with a send through the fake CLI (the third part in
  *   the first group, the fourth part in the second one); after the tool
  *   result it reports the send.
@@ -87,14 +90,32 @@ function decide(body) {
       return { kind: 'text', text: '你好，我是 Vega。在这里你可以直接告诉我目标：我会把需要独立推进的工作开成任务会话，跟进同事的回复，并在需要你决定时问你。第一个目标是什么？' }
     }
     if (userText.includes('[VEGA TASK outcome=')) return { kind: 'text', text: '任务有了结果，我先记下，等你需要时再说。' }
-    if (userText.includes('[VEGA INBOUND')) return { kind: 'text', text: '收到一条外部消息，我已了解，现在不需要你操作。' }
+    // The turn after a hand-over holds the tool result only: it is told by the assistant message that made the call.
+    if (hasToolResult && messages.some(message => message.role === 'assistant' && message.tool_calls?.some(call => call?.function?.name === 'vega_forward'))) {
+      return { kind: 'text', text: '已把这条回复转交给跟进它的会话，有结论时我再告诉你。' }
+    }
+    if (userText.includes('[VEGA INBOUND')) {
+      // The candidate block names a working session by `- title · session <id> · why`: the first one is handed the matter over.
+      const block = userText.slice(userText.indexOf('--- WORKING SESSIONS THAT MAY OWN THIS'))
+      const candidate = block.startsWith('---') ? /- [^\n]*?· session (\S+) ·/.exec(block) : undefined
+      if (!candidate) return { kind: 'text', text: '收到一条外部消息，没有需要跟进的会话，我已了解，现在不需要你操作。' }
+      // The entry of the message after the header: its `[time] @name:` head and its `↳ replying to:` line are left out, the body is kept.
+      const entry = []
+      for (const line of userText.slice(userText.indexOf('--- MESSAGES')).split('\n').slice(1)) {
+        if (line === '' || line.startsWith('---')) break
+        entry.push(line)
+      }
+      const reply = entry.map(line => line.trim()).filter(line => line && !/^\[[^\]]*\] @[^:]*:$/.test(line) && !line.startsWith('↳'))
+        .map(line => line.replace(/^\[[^\]]*\] @[^:]*: /, '')).join(' ') || '群里有了新回复'
+      return { kind: 'tool', name: 'vega_forward', arguments: JSON.stringify({ sessionId: candidate[1], message: `对方在群里回复了：「${reply}」请跟进，并把结论整理成清单。` }) }
+    }
     if (userText.includes('开一个任务') && !hasToolResult) {
       return { kind: 'tool', name: 'vega_task', arguments: JSON.stringify({ title: '第四部分验收跟进', instruction: '请用 dws 给五人群（cid-2）发消息，请对方验收第四部分；拿到回复后把结论整理成清单。' }) }
     }
     if (hasToolResult) return { kind: 'text', text: '任务已经开出，在“活动”里可以看到；它有结果时我会告诉你。' }
     return { kind: 'text', text: '好的。请告诉我第一个目标。' }
   }
-  if (userText.includes('[VEGA INBOUND')) {
+  if (userText.includes('[VEGA INBOUND') || userText.includes('[VEGA FORWARD')) {
     return { kind: 'text', text: fourth
       ? '对方已回复：「第四部分验收通过，可以合入」。我把结论整理进清单。'
       : '对方已回复：「第三部分验收通过，只剩两处边界用例待补」。我把结论整理进清单；下一步：等对方补齐用例后再对一次。' }

@@ -63,7 +63,11 @@ export function parseInboundFrame(text: string): Omit<EventTurnProof, 'turn'> | 
       /* An origin block that does not parse still leaves the connector of the header. */
     }
   }
-  return { connector: header[1]!, eventType: header[2]!, ...(thread ? { thread } : {}) }
+  // The sender as the first message line names it: `[time] @name:`; the hand-over answers the target's waits on that sender.
+  const lines = text.split('\n')
+  const first = lines.findIndex(line => line.startsWith('--- MESSAGES '))
+  const sender = first >= 0 ? /^\[[^\]]*\][ \t]+@([^:\n]{1,80}):/.exec(lines[first + 1] ?? '')?.[1]?.trim() : undefined
+  return { connector: header[1]!, eventType: header[2]!, ...(thread ? { thread } : {}), ...(sender ? { sender } : {}) }
 }
 
 /** Sources of the context the host injects between the owner's messages. */

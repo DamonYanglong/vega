@@ -21,15 +21,19 @@ assistant, split into three packages:
 
 How an external event travels: a connector collects it → the unified pipeline
 deduplicates it in an HMAC ledger, merges it with its thread and loads context
-→ the working session that follows the object, or that took the thread
-recently (a one-to-one chat within the last day, other threads within hours),
-receives a `[VEGA INBOUND]` envelope with machine `ORIGIN` coordinates →
-everything else goes to the Vega main conversation, whose frame
-asks it to recall the working session itself (`vega_topics`, then
-`vega_session_read`), names the sessions the index found on strong signals
-(an identifier in the message or thread, the sender among a session's peers)
-and hands the matter over with `vega_forward`, which binds the object to that
-session. No model is asked on the way. All enabled connectors run
+→ every event reaches the Vega main conversation as a `[VEGA INBOUND]`
+envelope with machine `ORIGIN` coordinates. The frame asks the conversation to
+recall the working session itself (`vega_topics`, then `vega_session_read`)
+and names the sessions the index found on strong signals: the message quotes
+one the session sent, the session holds an open registration on the thread or
+the object, it took the thread recently (a one-to-one chat within the last
+day, other threads within hours), an identifier of the session is in the
+message or thread, the sender is among its peers, or it waits for an answer
+from the sender. The conversation hands the matter over with `vega_forward`,
+which wakes the session, binds the object to it, answers its waits on the
+thread and records the thread route. Nothing reaches a working session
+without that hand-over, and no model is asked on the way. All enabled
+connectors run
 a non-blocking `preflight()` check on startup and surface actionable install or
 sign-in hints in both the Settings drawer and a deduplicated main-chat notice.
 
@@ -64,15 +68,17 @@ Vega by default. One-to-one chats wait 20 seconds per chat and sender, @-mention
 wait 4 seconds, whitelisted group messages 3 seconds, and consecutive messages
 are merged up to 8 messages within 60 seconds. When a short reply carries no
 quote, Vega may read the last 20 messages of the same chat before it (read-only)
-as context for the delivery. A task that already owns the conversation still
-continues in its session; when no session follows the thread, the message goes
-to the Vega conversation, which recalls the session that works on the matter
-and hands it over, or asks you.
+as context for the delivery. Every message goes to the Vega conversation; its
+frame names the sessions the index found (the one that sent the quoted message,
+that awaits an answer in the thread, or that took the chat within the last
+day), the conversation reads them, hands the matter over with `vega_forward`,
+or asks you.
 
 **Whitelisted group messages** are opt-in per group (up to 20 groups). Every
 regular message in a whitelisted group is subscribed per group via DWS (no
-all-groups permission required), enters Vega directly, and routes to the
-matching working session or to the Vega main conversation. Unlisted groups are
+all-groups permission required) and enters the Vega conversation, whose frame
+names the session that posted in the group; the conversation hands it over
+with `vega_forward`. Unlisted groups are
 not subscribed for regular messages, while @-mentions in any group still arrive.
 Conversations, delegated tasks and event wake-ups use model quota.
 
