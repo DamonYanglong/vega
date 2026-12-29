@@ -2,6 +2,10 @@
 
 > **阅读提示**：本文件是按时间倒序的交接日志，带日期的条目描述的是当时的状态。整理公开历史时，开发期的提交被压缩成了一个提交，日志里提到的开发期提交号在本仓库里检索不到；现行实现以代码和其余文档为准。
 
+> **2026-12-29 15:45 召回兜底两处：单聊线程续接 24 小时、主对话帧的信任规则给转交豁免（用户选择：按方案改；提 PR 不合并）**：评审会话昨晚 17:48 接过房炜杰的单聊，今天 11:01 的消息隔了 17 小时，4 小时窗口早已过期，只能靠召回。分支 `fix/dm-thread-window-and-recall-trust-rule`：`candidates.ts` 的线程窗口按线程种类取值（`threadWindowFor`：`dm` 24 小时，其余 4 小时），`BindingRouter` 的证据文案随之写「within the last day / hours」；`envelope.ts` 新增 `INBOUND_TRUST_RULE_MAIN`：主对话帧不再写「Report and reason about them」而是「Reason about them」，并在「任何对外写入需要你本轮确认」后加「vega_forward, which the recall below asks for, is not such a write」；召回行移到信任规则之后、紧贴消息，成为帧里最后一条指令。文档里的「最近 4 小时」改为「单聊 24 小时、其他线程 4 小时」。
+> 补记（15:50）：换到 `glm-5.4` 后第一条事件（郭钰洁单聊「确认」）仍未召回——`session-43c9fdad` 正在推进同一需求 1044794、对接人就是钰洁。原因是这一轮前刚发生上下文压缩，压缩摘要与 flash 当天十几条回复都把该需求框成「本对话处理、Vega 可代建排期」，而召回行里「会话材料已显示归属的不必重读」正好给了跳过 `vega_topics` 的依据。改法：召回行、人设、`vega_forward` 说明都改为「召回必须从 vega_topics 开始，本对话的历史轮次不算证据」，去掉那个口子。
+> 1. **验证**：新增用例：单聊线程 20 小时后续接、30 小时后不续接、群线程 5 小时后不续接；主对话帧的行序与豁免句在内核、适配器、集成三处断言；合规门禁对 `INBOUND_TRUST_RULE_MAIN` 做同样的英文与信任边界检查。三包 444 项通过。
+> 2. **没做的**：没有在真实宿主上验证 glm-5.4 是否照召回指令走（主对话仍钉在 flash，需在 Vega 对话里选一次模型）。
 > **2026-12-29 15:30 登记认真实的发送写法：变量 heredoc、解释器包裹、按会话 id 发单聊（用户选择：按方案改；提 PR 不合并）**：全天复盘发现召回一次都没发生，而其他事件"成功"是因为登记直投。评审会话 `session-bc455cb3` 用 dws 发了 5 条消息（`MSG=$(cat <<'EOF' …)` + `--text "$MSG"`，以及 python `subprocess` 包裹）一条都没登记：解析器把 `$MSG` 当变量展开拒绝、解释器包裹一开始就拒绝；而且即便解析通过，`--conversation-id` 指向单聊会被 `group-flag-on-single-chat` 丢弃。对照当天登记成功的 `session-1838e622` 用的是白名单写法 `--user … --content "$(cat 文件)"`。分支 `fix/dingtalk-register-variable-heredoc-and-wrapped-sends`：`parseScriptedDwsSend` 剥离 heredoc 时收集 `NAME=$(cat <<TAG …)` 赋值并把正文参数里的 `"$NAME"` 换成占位（目标参数里的变量仍拒绝）；新增 `parseWrappedDwsSend`：解释器包裹的发送不解析参数，只认唯一 send 动词旁（到下一个 dws 之前、600 字内）的字面 `--conversation-id` 与可选字面 `--profile`，dry-run / 两次 send / 非字面量拒绝；确认阶段按会话回读本人刚发出的消息（已有路径）。`confirm.ts` 去掉"按会话 id 发到单聊即忽略"：按单聊登记、对端名取会话标题、不猜开放 ID——绑定匹配只看会话 id，不需要对端。时间窗保持 90 秒（宿主只给结果时刻，放宽会误登记手发消息）。
 > 1. **验证**：钉钉连接器 91 项测试通过（新增 2 项：两种写法的解析边界与回读登记；改 1 项：按会话 id 发单聊从 ignored 改为登记）。全量构建、三包测试、打包、合规门禁见 PR 检查。
 > 2. **没做的**：Multica 派工 `> 文件` 写法仍不登记；没有在真实宿主上等一次评审会话的发送验证登记（下一次它发消息就是试验）。

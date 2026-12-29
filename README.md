@@ -21,9 +21,10 @@ assistant, split into three packages:
 
 How an external event travels: a connector collects it → the unified pipeline
 deduplicates it in an HMAC ledger, merges it with its thread and loads context
-→ the working session that follows the object, or that took the thread within
-the last hours, receives a `[VEGA INBOUND]` envelope with machine `ORIGIN`
-coordinates → everything else goes to the Vega main conversation, whose frame
+→ the working session that follows the object, or that took the thread
+recently (a one-to-one chat within the last day, other threads within hours),
+receives a `[VEGA INBOUND]` envelope with machine `ORIGIN` coordinates →
+everything else goes to the Vega main conversation, whose frame
 asks it to recall the working session itself (`vega_topics`, then
 `vega_session_read`) and hand the matter over with `vega_forward`, which binds
 the object to that session. No model is asked on the way. All enabled connectors run

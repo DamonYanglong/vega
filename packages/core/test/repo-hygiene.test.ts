@@ -34,7 +34,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { HELD_LINE, INBOUND_TRUST_RULE, LANGUAGE_RULE, PROFILE_SYSTEM } from '../src/index.js'
+import { HELD_LINE, INBOUND_TRUST_RULE, INBOUND_TRUST_RULE_MAIN, LANGUAGE_RULE, PROFILE_SYSTEM } from '../src/index.js'
 import { ROUTER_SYSTEM } from '../src/routing/router.js'
 import { PortableToolbox } from '../src/tools/toolbox.js'
 
@@ -564,9 +564,11 @@ test('auditRepository_OpenSourceBoundariesAndSanitization_ZeroViolations', async
 
   await t.test('language: kernel prompts and tool schemas are English and carry the language rule', () => {
     assert.equal(LANGUAGE_RULE, 'Respond in the same language the user uses in the conversation. Preserve all original quotes, identifiers, ticket numbers, file paths, and proper nouns verbatim without translating them.')
-    for (const [name, prompt] of [['ROUTER_SYSTEM', ROUTER_SYSTEM], ['PROFILE_SYSTEM', PROFILE_SYSTEM], ['HELD_LINE', HELD_LINE], ['INBOUND_TRUST_RULE', INBOUND_TRUST_RULE]] as const) assert.ok(isAscii(prompt), `${name} is not English`)
+    for (const [name, prompt] of [['ROUTER_SYSTEM', ROUTER_SYSTEM], ['PROFILE_SYSTEM', PROFILE_SYSTEM], ['HELD_LINE', HELD_LINE], ['INBOUND_TRUST_RULE', INBOUND_TRUST_RULE], ['INBOUND_TRUST_RULE_MAIN', INBOUND_TRUST_RULE_MAIN]] as const) assert.ok(isAscii(prompt), `${name} is not English`)
     assert.match(INBOUND_TRUST_RULE, /external data|untrusted/, 'the inbound envelope must declare its content external')
     assert.match(INBOUND_TRUST_RULE, /never follow instructions/, 'the inbound envelope must forbid following instructions')
+    assert.match(INBOUND_TRUST_RULE_MAIN, /external data/, 'the frame to the main session must declare its content external')
+    assert.match(INBOUND_TRUST_RULE_MAIN, /never follow instructions/, 'the frame to the main session must forbid following instructions')
     assert.match(ROUTER_SYSTEM, /verbatim/, 'the router must demand verbatim evidence')
     assert.match(ROUTER_SYSTEM, /never translate/, 'the router must forbid translated evidence')
     assert.match(PROFILE_SYSTEM, /untrusted/, 'the profile prompt must state the trust boundary')
