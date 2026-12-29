@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Isolated drill on the real DSH host: connector → unified pipeline → topic
- * router → `[VEGA INBOUND]` with the coordinates of its origin, delivered to
- * the session that sent the message the reply quotes.
+ * Isolated drill on the real DSH host: connector → unified pipeline → the
+ * Vega conversation with a `[VEGA INBOUND]` frame that carries the
+ * coordinates of its origin and names the session that sent the message the
+ * reply quotes → `vega_forward` → that session, woken by the hand-over.
  *
  * What runs, in order, all in the web profile of a fresh DSH home:
  *   1. The plugin starts: the preflight and the listeners of the connector
@@ -17,14 +18,17 @@
  *   4. The drill releases the reply: an @-mention that quotes the message
  *      (ordinary messages of whitelisted groups in `listen.groups` also enter
  *      as direct events, while unlisted groups are not subscribed).
- *      The connector turns it into an event, the pipeline indexes it, the
- *      router (the model double) continues the bound session, the frame
- *      reaches that session, wakes it, and its model answers.
+ *      The connector turns it into an event, the pipeline indexes it, and
+ *      the frame reaches the Vega conversation with the working session in
+ *      its candidate block; the model double hands the reply over with
+ *      `vega_forward`, the hand-over wakes the session, and its model
+ *      answers. Nothing reaches a working session without that hand-over.
  *   5. The owner asks the Vega conversation for a task. The model double
  *      answers with `vega_task`. The turn of that task session is not a turn
  *      of the owner, but it runs on the instruction the owner gave, so Vega
  *      marks the instruction it hands over: the send of the task session
- *      binds the task the same way, and a second reply reaches it.
+ *      binds the task the same way, and a second reply is named for it and
+ *      reaches it the same way.
  * The script then reads the events of the sessions through the API of the
  * host (the records the interface shows) and the storage of the plugin, and
  * prints what it found. Times in the output are Beijing time.
@@ -301,25 +305,28 @@ try {
   if (!binding) fail(`no binding was registered for the working session\n${web.text('err').slice(-2000)}`)
   say(`[drill] ${clock()} binding: ${binding.connector} ${binding.kind} thread=${binding.threadId} key=${binding.key} state=${binding.state} summary=${cut(binding.summary, 60)}`)
 
-  // 4. The reply arrives, is routed, and is delivered.
+  // 4. The reply arrives, reaches the Vega conversation, and is handed over.
   step = 'reply'
   writeFileSync(GATE, '')
   say(`[drill] ${clock()} the reply is released: an @-mention quoting ${binding.key}`)
   step = 'delivery'
   const ledger = await until(async () => { alive(); return rows('event_ledger').find((item) => item.messageId === REPLY_ID && item.sessionId !== undefined) }, 'the ledger row of the reply', 120_000)
   if (!ledger) fail(`the reply was not delivered anywhere\n${web.text('err').slice(-2000)}`)
-  const settled = rows('bindings').find((item) => item.key === binding.key)
-  const route = rows('thread_routes').find((item) => item.sessionId === sessionId)
-  say(`[drill] ${clock()} ledger: ${ledger.source} message=${ledger.messageId} conversation=${ledger.conversationId} state=${ledger.state}${ledger.reason ? ` (${ledger.reason})` : ''} session=${ledger.sessionId === sessionId ? 'the working session' : ledger.sessionId}`)
-  say(`[drill] binding after the reply: state=${settled?.state} answerCount=${settled?.extra?.answerCount} · thread route recorded: ${route ? 'yes' : 'no'}`)
+  const dot = rows('meta').find((item) => item.key === 'dot-session')?.value
+  if (!dot) fail('the Vega conversation was not recorded in the storage of the plugin')
+  say(`[drill] ${clock()} ledger: ${ledger.source} message=${ledger.messageId} conversation=${ledger.conversationId} state=${ledger.state}${ledger.reason ? ` (${ledger.reason})` : ''} session=${ledger.sessionId === dot ? 'the Vega conversation' : ledger.sessionId}`)
 
-  // What reached the session: the frame with its coordinates, and the answer of its model.
+  // What reached the Vega conversation and the session: the frame with its candidate block, the hand-over, and the answer of the session's model.
   step = 'session events'
-  const isInbound = (event) => event.type === 'user/message' && event.data?.source?.provider === 'vega' && textOf(event.data.content).startsWith('[VEGA INBOUND')
-  const events = await until(async () => {
-    const list = await sessionEvents(sessionId)
-    return list.some((event, index) => isInbound(event) && list.slice(index + 1).some((item) => item.type === 'assistant/message')) ? list : undefined
-  }, 'the answer of the working session', 60_000)
+  /** A message of Vega in a session's log that starts with `mark`: an inbound frame or a hand-over. */
+  const isVega = (event, mark) => event.type === 'user/message' && event.data?.source?.provider === 'vega' && textOf(event.data.content).startsWith(mark)
+  const isInbound = (event) => isVega(event, '[VEGA INBOUND')
+  const isForward = (event) => isVega(event, '[VEGA FORWARD')
+  /** Whether a Vega message of that mark was followed by the answer of the session's model. */
+  const answered = (list, mark) => list.some((event, index) => isVega(event, mark) && list.slice(index + 1).some((item) => item.type === 'assistant/message'))
+  const handedOver = (list, target) => list.some((event) => event.type === 'tool/call' && event.data?.name === 'vega_forward' && String(event.data.arguments ?? '').includes(target))
+  const events = await until(async () => { const list = await sessionEvents(sessionId); return answered(list, '[VEGA FORWARD') ? list : undefined }, 'the hand-over and the answer of the working session', 60_000)
+  const dotEvents = await until(async () => { const list = await sessionEvents(dot); return answered(list, '[VEGA INBOUND') && handedOver(list, sessionId) ? list : undefined }, 'the frame and the hand-over in the Vega conversation', 60_000)
   /** The records of a session the way the interface shows them. */
   const shownOf = (events) => events.flatMap((event) => {
     const data = event.data ?? {}
@@ -329,39 +336,52 @@ try {
     if (event.type === 'tool/call') return [`tool ${data.name} ${cut(data.arguments, 90)}`]
     return []
   })
+  say('[drill] the Vega conversation, as the interface shows it:')
+  for (const line of shownOf(dotEvents ?? [])) say(`         ${line}`)
   say('[drill] the working session, as the interface shows it:')
   for (const line of shownOf(events ?? [])) say(`         ${line}`)
   const calls = readCalls()
   say(`[drill] CLI calls (${calls.length}): ${calls.filter((call) => !call.startsWith('event consume')).map((call) => call.split(' ').slice(0, 3).join(' ')).join(' | ')}`)
   say(`[drill] listeners started: ${calls.filter((call) => call.startsWith('event consume')).length}`)
   const lines = modelLog.join('').split('\n')
-  // Routing is binding-based: the session that follows the thread gets the reply, and no model is asked on the way.
+  // No model routes on the way: the index names the sessions in the frame, and the Vega conversation alone decides where an event goes.
   const routing = lines.filter((line) => line.includes('system: You route external events')).length
-  say(`[drill] routing requests to the model double: ${routing} (0 expected: the binding routes)`)
-  if (routing.length) fail('the router asked the model: routing follows the bindings now')
-  if (!events?.some(isInbound)) fail('no [VEGA INBOUND] frame reached the working session')
-  for (const [index, event] of events.entries()) {
+  say(`[drill] routing requests to the model double: ${routing} (0 expected: every event reaches the Vega conversation first)`)
+  if (routing) fail('a routing model was asked: nothing is routed on the way to the Vega conversation')
+  const frame = (dotEvents ?? []).find(isInbound)
+  const frameText = frame ? textOf(frame.data.content) : ''
+  const candidate = frameText.split('\n').find((line) => line.startsWith('- ') && line.includes(`session ${sessionId} ·`))
+  const woken = (events ?? []).find(isForward)
+  const settled = rows('bindings').find((item) => item.key === binding.key)
+  const route = rows('thread_routes').find((item) => item.sessionId === sessionId)
+  for (const [index, event] of (dotEvents ?? []).entries()) {
     if (!isInbound(event)) continue
-    const text = textOf(event.data.content).split('\n')
-    say(`[drill] frame in the session (collapsed row "${event.data.source?.summary}"):`)
-    say(`         ${text[0]}`)
-    say(`         ${text[1]}`)
+    const text = frameText.split('\n')
+    say(`[drill] frame in the Vega conversation (collapsed row "${event.data.source?.summary}"):`)
+    for (const line of text.filter((line) => line.startsWith('- ') || line.startsWith('--- WORKING SESSIONS'))) say(`         ${line.slice(0, 200)}`)
     say(`         ${text.find((line) => line.startsWith('{"connector"')) ?? 'origin line missing'}`)
-    say(`         ${text.at(-1)}`)
-    const answer = events.slice(index + 1).find((item) => item.type === 'assistant/message')
+    const call = (dotEvents ?? []).slice(index + 1).find((item) => item.type === 'tool/call' && item.data?.name === 'vega_forward')
+    say(`[drill] the Vega conversation handed it over: ${call ? cut(call.data.arguments, 160) : 'no vega_forward call after the frame'}`)
+    const answer = (dotEvents ?? []).slice(index + 1).find((item) => item.type === 'assistant/message' && textOf(item.data?.message?.content))
+    say(`[drill] the Vega conversation answered: ${String(answer ? textOf(answer.data?.message?.content) : '').slice(0, 160)}`)
+  }
+  say(`[drill] hand-over in the working session (collapsed row "${woken?.data?.source?.summary}"): ${cut(woken ? textOf(woken.data.content).split('\n').slice(2).join(' ') : '', 200)}`)
+  for (const [index, event] of (events ?? []).entries()) {
+    if (!isForward(event)) continue
+    const answer = (events ?? []).slice(index + 1).find((item) => item.type === 'assistant/message')
     say(`[drill] the session answered: ${String(answer ? textOf(answer.data?.message?.content) : '').slice(0, 160)}`)
   }
-  const frame = events.find(isInbound)
-  if (ledger.state !== 'accepted' || ledger.sessionId !== sessionId || !frame || !textOf(frame.data.content).includes(REPLY_ID) || !textOf(frame.data.content).includes('cid-1')) {
-    fail('the reply did not reach the working session as an accepted [VEGA INBOUND] frame with its origin')
+  say(`[drill] binding after the hand-over: state=${settled?.state} answerCount=${settled?.extra?.answerCount} · thread route recorded: ${route ? 'yes' : 'no'}`)
+  if (ledger.state !== 'accepted' || ledger.sessionId !== dot || !frame || !frameText.includes(REPLY_ID) || !frameText.includes('cid-1')) {
+    fail('the reply did not reach the Vega conversation as an accepted [VEGA INBOUND] frame with its origin')
   }
-  if (!textOf(frame.data.content).includes('Evidence for the match: "the session follows msg-out-1"')) fail('the frame does not name the binding that routed the reply')
+  if (!candidate) fail('the frame does not name the working session in its candidate block')
   if (!textOf(frame.data.content).includes('"thread":{"id":"cid-1"')) fail('the origin block of the frame does not name the thread')
+  if (!woken || !handedOver(dotEvents ?? [], sessionId)) fail('the Vega conversation did not hand the reply over to the working session')
+  if (settled?.state !== 'closed' || settled?.extra?.answerCount !== 1 || !route) fail('the hand-over did not answer the wait of the session and record the thread route')
 
   // 5. The owner asks the Vega conversation for a task: the turn of the task session is not the owner's, but it runs on the instruction the owner gave.
   step = 'delegate'
-  const dot = rows('meta').find((item) => item.key === 'dot-session')?.value
-  if (!dot) fail('the Vega conversation was not recorded in the storage of the plugin')
   await call('session/prompt', { request: { requestId: randomUUID(), sessionId: dot, mode: 'queue', content: [{ type: 'text', text: DELEGATE_PROMPT }], clientTimeZone: 'Asia/Shanghai' } })
   say(`[drill] ${clock()} the owner asked the Vega conversation for a task`)
   step = 'delegated binding'
@@ -376,20 +396,22 @@ try {
   step = 'delegated delivery'
   const ledger2 = await until(async () => { alive(); return rows('event_ledger').find((item) => item.messageId === REPLY2_ID && item.sessionId !== undefined) }, 'the ledger row of the second reply', 120_000)
   if (!ledger2) fail(`the second reply was not delivered anywhere\n${web.text('err').slice(-2000)}`)
-  say(`[drill] ${clock()} ledger: ${ledger2.source} message=${ledger2.messageId} conversation=${ledger2.conversationId} state=${ledger2.state}${ledger2.reason ? ` (${ledger2.reason})` : ''} session=${ledger2.sessionId === taskSession ? 'the task session' : ledger2.sessionId}`)
+  say(`[drill] ${clock()} ledger: ${ledger2.source} message=${ledger2.messageId} conversation=${ledger2.conversationId} state=${ledger2.state}${ledger2.reason ? ` (${ledger2.reason})` : ''} session=${ledger2.sessionId === dot ? 'the Vega conversation' : ledger2.sessionId}`)
   step = 'delegated session events'
-  const taskEvents = await until(async () => {
-    const list = await sessionEvents(taskSession)
-    return list.some((event, index) => isInbound(event) && list.slice(index + 1).some((item) => item.type === 'assistant/message')) ? list : undefined
-  }, 'the answer of the task session', 60_000)
+  const taskEvents = await until(async () => { const list = await sessionEvents(taskSession); return answered(list, '[VEGA FORWARD') ? list : undefined }, 'the hand-over and the answer of the task session', 60_000)
+  const dotEvents2 = await until(async () => { const list = await sessionEvents(dot); return handedOver(list, taskSession) ? list : undefined }, 'the hand-over in the Vega conversation', 60_000)
   say('[drill] the task session, as the interface shows it:')
   for (const line of shownOf(taskEvents ?? [])) say(`         ${line}`)
-  const taskFrame = (taskEvents ?? []).find(isInbound)
-  const taskAnswer = taskFrame ? (taskEvents ?? []).slice((taskEvents ?? []).indexOf(taskFrame) + 1).find((item) => item.type === 'assistant/message') : undefined
+  const taskFrame = (dotEvents2 ?? []).filter(isInbound).find((event) => textOf(event.data.content).includes(REPLY2_ID))
+  const taskCandidate = taskFrame && textOf(taskFrame.data.content).split('\n').find((line) => line.startsWith('- ') && line.includes(`session ${taskSession} ·`))
+  const taskWoken = (taskEvents ?? []).find(isForward)
+  const taskAnswer = taskWoken ? (taskEvents ?? []).slice((taskEvents ?? []).indexOf(taskWoken) + 1).find((item) => item.type === 'assistant/message') : undefined
+  say(`[drill] candidate block for the second reply: ${taskCandidate ? cut(taskCandidate, 200) : 'names the task session: no'}`)
   say(`[drill] the task session answered: ${String(taskAnswer ? textOf(taskAnswer.data?.message?.content) : '').slice(0, 160)}`)
-  if (!taskRow || ledger2.state !== 'accepted' || ledger2.sessionId !== taskSession || !taskFrame || !textOf(taskFrame.data.content).includes(REPLY2_ID) || !textOf(taskFrame.data.content).includes('cid-2')) {
-    fail('the second reply did not reach the task session as an accepted [VEGA INBOUND] frame with its origin')
+  if (!taskRow || ledger2.state !== 'accepted' || ledger2.sessionId !== dot || !taskFrame || !textOf(taskFrame.data.content).includes('cid-2')) {
+    fail('the second reply did not reach the Vega conversation as an accepted [VEGA INBOUND] frame with its origin')
   }
+  if (!taskCandidate || !taskWoken) fail('the Vega conversation did not name the task session for the second reply and hand it over')
   outcome = 'passed'
 } catch (error) {
   say(`[drill] FAILED at ${step}: ${error instanceof Error ? error.message : String(error)}`)

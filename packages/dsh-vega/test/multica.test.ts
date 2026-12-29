@@ -123,9 +123,10 @@ test('the Multica inbox follows the card: it is on unless the key is explicitly 
   }
 })
 
-test('a dispatch in the turn of the owner binds the session, the issue is followed at once, and the outcome reaches the session once', { timeout: 20_000 }, async t => {
+test('a dispatch in the turn of the owner binds the session, the issue is followed at once, the outcome reaches the Vega conversation once and reaches the session through its hand-over', { timeout: 20_000 }, async t => {
   const { state, client, receipt } = server()
-  const host = fakeHost({ sessions: [ownerSession()], answer: ANSWER })
+  // The session worked on the matter within the active window: a turn woken by an event wakes an active session only.
+  const host = fakeHost({ sessions: [ownerSession(ownerTurn('把这个演练派给小队，交付后我来验收', Date.now() - 3 * 60_000))], answer: ANSWER })
   t.after(() => host.dispose())
   await apply(host, client, t)
   assert.deepEqual(host.spawns, [], 'Multica is read through the client; nothing is started on this machine')
@@ -148,16 +149,18 @@ test('a dispatch in the turn of the owner binds the session, the issue is follow
   await until(async () => state.reads, reads => reads >= 3, 'the read after the frame')
   assert.deepEqual([inboundOf(host).length, host.requests.length], [0, 0])
 
-  // 3. The squad submits: the issue moves to review and the outcome reaches the session that dispatched it.
+  // 3. The squad submits: the issue moves to review and the outcome reaches the Vega conversation, which names the session that dispatched it.
   state.issue = { ...state.issue, status: 'in_review', updated_at: new Date().toISOString() }
   state.frame({ type: 'issue:updated', payload: { issue: state.issue } })
   state.frame({ type: 'issue:updated', payload: { issue: state.issue } })
   const frame = (await until(() => inboundOf(host).at(-1), item => item !== undefined, 'the inbound frame'))!
-  assert.deepEqual(inboundOf(host).map(item => item.sessionId), ['session-owner'], 'announced once')
-  assert.equal(host.requests.length, 0, 'no routing request: the session follows the issue')
+  const dotId = host.created[0]!.id
+  assert.deepEqual(inboundOf(host).map(item => item.sessionId), [dotId], 'announced once, to the Vega conversation')
+  assert.equal(host.requests.length, 0, 'no routing request: nothing reaches a working session without the hand-over')
   const lines = textOf(frame.message).split('\n')
   assert.match(lines[0]!, /^\[VEGA INBOUND connector=multica \| tool=multica \| eventType=multica_dispatch_review \| sentAt=[^\]]+\]$/)
-  assert.match(lines[1]!, /^Delivered to: this working session\. Evidence for the match: "the session follows [^"]+"\.$/)
+  assert.match(lines[1]!, /^Delivered to: the Vega main session \(every event reaches the Vega conversation first\)\.$/)
+  assert.match(textOf(frame.message), /--- WORKING SESSIONS THAT MAY OWN THIS[^\n]*\n- 派给小队验收 · session session-owner · the session follows [0-9a-f-]{36}/)
   assert.match(textOf(frame.message), /"content": "交付结果见验收报告"/, 'the comments of the issue travel with the outcome')
   assert.match(textOf(frame.message), /--- THREAD CONTEXT \(earlier messages, oldest first\) ---\n\[[^\]]+\] @验收机器人: 交付结果见验收报告/, 'the comments are also the context of the thread')
   const origin = JSON.parse(lines.at(-2)!) as Record<string, unknown> & { thread: { id: string; kind: string; title: string } }
@@ -172,6 +175,11 @@ test('a dispatch in the turn of the owner binds the session, the issue is follow
   assert.equal(lines.at(-1), '--- END [VEGA INBOUND] ---')
   assert.match((frame.message.source as { summary: string }).summary, /LAB-22 · submitted for review/)
   assert.equal(frame.how, 'followup')
+  // The Vega conversation hands the outcome over in the turn the event woke: the session that dispatched the issue is woken by the hand-over.
+  const handed = await host.tool('vega_forward')!.execute({ sessionId: 'session-owner', message: 'LAB-22 已提交验收，请查看交付结果。' }, exec(host.agents.get(dotId))) as { ok: boolean; code?: string; message?: string }
+  assert.deepEqual([handed.ok, handed.code], [true, undefined], handed.message)
+  const woken = host.delivered.at(-1)!
+  assert.deepEqual([woken.sessionId, woken.how, textOf(woken.message).startsWith('[VEGA FORWARD from='), textOf(woken.message).includes('LAB-22 已提交验收')], ['session-owner', 'followup', true, true])
   // The outcome ends the dispatch: the row stays for a while as a closed object of the session.
   const settled = (await until(() => host.rows<SessionBinding>('bindings')[0]![1], row => row.state === 'closed', 'the end of the dispatch'))!
   assert.deepEqual([settled.extra?.status, settled.extra?.identifier, settled.extra?.answerCount], ['in_review', 'LAB-22', undefined])

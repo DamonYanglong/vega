@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
-import { INBOUND_TRUST_RULE } from '@vega/core'
+import { INBOUND_TRUST_RULE_MAIN } from '@vega/core'
 import type { Delivery, SessionBinding } from '@vega/core'
 import { DOT_TITLE } from '../src/dot.js'
 import type { ConnectionView } from '../src/connection.js'
@@ -69,7 +69,7 @@ async function apply(host: FakeHost, fake: FakeDwsInstall, t: TestContext, confi
 
 type ConnectionReply = { ok: true; snapshot: { connection?: ConnectionView } } | { ok: false; error: string }
 
-test('the DingTalk connector over the fake CLI: an outbound send is bound, a reply in the same thread wakes the session, and the wait closes', { timeout: 30_000 }, async t => {
+test('the DingTalk connector over the fake CLI: an outbound send is bound, the reply in the same thread reaches the Vega conversation, which names the session; the hand-over wakes it and the wait closes', { timeout: 30_000 }, async t => {
   const now = Date.now()
   const text = '折扣按行分摊的边界情况已确认，联调时间等 Alice 回复'
   // The message the CLI reports for the send is read back a minute before now; the mention arrives once the send is bound.
@@ -122,17 +122,22 @@ test('the DingTalk connector over the fake CLI: an outbound send is bound, a rep
   assert.ok(confirmed.some(command => command.startsWith('chat +messages-mget --msg-ids msg-out-1')), 'the sent message is read back')
   assert.ok(confirmed.some(command => command.startsWith('chat conversation-info --conversation-id cid-1')), 'the conversation is named')
 
-  // 3. The colleague answers in the same thread: the event travels through the pipeline and the router to the session.
-  const frame = (await until(() => host.delivered.find(item => item.sessionId === 'session-work' && textOf(item.message).startsWith('[VEGA INBOUND')),
+  // 3. The colleague answers in the same thread: the event travels through the pipeline to the Vega conversation, which names the session that awaits the answer.
+  const dotId = host.created[0]!.id
+  const frame = (await until(() => host.delivered.find(item => item.sessionId === dotId && textOf(item.message).startsWith('[VEGA INBOUND')),
     item => item !== undefined, 'the inbound frame', 12_000))!
-  assert.equal(host.requests.length, 0, 'no routing request: the session is bound to the thread it sent on')
+  assert.equal(host.requests.length, 0, 'no routing request: nothing reaches a working session without the hand-over')
   const lines = textOf(frame.message).split('\n')
   assert.match(lines[0]!, /^\[VEGA INBOUND connector=dingtalk \| tool=dws \| eventType=user_im_message_receive_at \| sentAt=[^\]]+\]$/)
-  assert.match(lines[1]!, /^Delivered to: this working session\. Evidence for the match: "the session follows [^"]+"\.$/)
+  assert.match(lines[1]!, /^Delivered to: the Vega main session \(every event reaches the Vega conversation first\)\.$/)
   assert.match(lines[2]!, /^Verification: Read-only verification: run `dws chat message list` for coordinates\.conversationId to read the thread\./)
-  assert.equal(lines[3], INBOUND_TRUST_RULE)
-  assert.deepEqual(lines.slice(4, 6), ['', '--- MESSAGES (1, newest event last) ---'])
-  assert.match(lines[6]!, /^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+08:00\] @测试同事乙: 折扣按行分摊的边界情况已确认，联调时间等 Alice 回复$/, 'the time of the message is the wall clock of Beijing')
+  // The frame reaches the Vega conversation, so its trust rule carries the clause that permits the hand-over.
+  assert.equal(lines[3], INBOUND_TRUST_RULE_MAIN)
+  assert.match(textOf(frame.message), /--- WORKING SESSIONS THAT MAY OWN THIS[^\n]*\n- 结账页折扣计算 · session session-work · the session sent a message in this thread and awaits its answer \(msg-out-1\)/)
+  const messages = lines.findIndex(line => line.startsWith('--- MESSAGES (1, newest event last) ---'))
+  assert.equal(lines[messages - 1], '')
+
+  assert.match(lines[messages + 1]!, /^\[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+08:00\] @测试同事乙: 折扣按行分摊的边界情况已确认，联调时间等 Alice 回复$/, 'the time of the message is the wall clock of Beijing')
   assert.equal(lines.at(-1), '--- END [VEGA INBOUND] ---')
   const origin = JSON.parse(lines.at(-2)!) as Record<string, unknown> & { thread: { id: string; kind: string } }
   // The thread is a machine coordinate too: the turn the frame wakes may bind it to the session Vega picks.
@@ -148,14 +153,21 @@ test('the DingTalk connector over the fake CLI: an outbound send is bound, a rep
     kind: 'webhook', provider: 'vega', form: 'notice', summary: 'dingtalk: 测试同事乙 · 折扣按行分摊的边界情况已确认，联调时间等 Alice 回复',
   })
 
-  // 4. The reply closes the wait of the session; the thread now leads back to the session.
+  // 4. Before the hand-over nothing is closed or routed: the wait is answered and the route is written by the hand-over alone.
+  assert.deepEqual([host.rows<SessionBinding>('bindings')[0]![1].state, host.rows('thread_routes').length], ['open', 0])
+  assert.deepEqual(host.rows('event_ledger').map(([, row]) => (row as { state: string }).state), ['accepted'])
+
+  // 5. The Vega conversation hands the reply over in the turn the event woke: the session is woken, its wait is answered, and the thread leads back to it.
+  const handed = await host.tool('vega_forward')!.execute({ sessionId: 'session-work', message: '测试同事乙已确认边界情况，请跟进联调时间。' }, exec(host.agents.get(dotId))) as { ok: boolean; code?: string; message?: string }
+  assert.deepEqual([handed.ok, handed.code], [true, undefined], handed.message)
+  const woken = host.delivered.at(-1)!
+  assert.deepEqual([woken.sessionId, woken.how, textOf(woken.message).startsWith('[VEGA FORWARD from=')], ['session-work', 'followup', true])
   const [, binding] = host.rows<SessionBinding>('bindings')[0]!
   assert.deepEqual([binding.state, binding.extra?.answerCount], ['closed', 1])
   assert.deepEqual(host.rows('thread_routes').map(([key, row]) => [key, (row as { sessionId: string }).sessionId]), [['route:dingtalk:cid-1', 'session-work']])
-  assert.deepEqual(host.rows('event_ledger').map(([, row]) => (row as { state: string }).state), ['accepted'])
-  assert.deepEqual(host.deliveredTo().slice(0, 2), [host.created[0]!.id, 'session-work'], 'the Vega conversation is not told twice')
+  assert.deepEqual(host.deliveredTo(), [dotId, dotId, 'session-work'], 'the Vega conversation is told once, the session once')
 
-  // 5. The text of the message is in the session and nowhere else.
+  // 6. The text of the message is in the sessions and nowhere else.
   const stored = JSON.stringify([...host.rows('meta'), ...host.rows('event_ledger'), ...host.rows('thread_routes'), ...host.rows('bindings'), ...host.rows('insights'), ...host.rows('briefings')])
   assert.ok(!stored.includes(text) && !JSON.stringify(host.ctx.logger.entries).includes(text))
 })
@@ -220,7 +232,7 @@ test('the owner binds the account in the panel: the connector starts live-only, 
   assert.equal(panel.ok && panel.snapshot.connection?.status, 'paused')
 })
 
-test('a group the owner lists is a whitelist: an ordinary message of that group enters Vega and reaches the session that posted there; other groups leave no trace', { timeout: 30_000 }, async t => {
+test('a group the owner lists is a whitelist: an ordinary message of that group enters Vega, which names the session that posted there; other groups leave no trace', { timeout: 30_000 }, async t => {
   const now = Date.now()
   const gateDir = await mkdtemp(join(tmpdir(), 'vega-whitelist-'))
   t.after(() => rm(gateDir, { recursive: true, force: true }))
@@ -288,20 +300,26 @@ test('a group the owner lists is a whitelist: an ordinary message of that group 
   assert.equal(JSON.stringify(second.delivered).includes('网关超时'), false)
   assert.deepEqual(second.rows<Delivery>('event_ledger').map(([, row]) => row.messageId), ['msg-at-noise'], 'the alert leaves no ledger row: its group is not subscribed')
 
-  // 3. The session posts into the listed group, which binds the thread to it.
+  // 3. The session posts into the listed group, which registers the message it awaits an answer to.
   const send = 'dws chat message send --group cid-ops --content "' + posted + '" --format json'
   second.ctx.emit('tools/result', { ...bashExec(send, 'session-work'), agent: second.agents.get('session-work')! },
     bashForegroundResult({ exitCode: 0, stdout: { text: '{"ok":true,"outcome":"success","data":{"success":true,"result":{"openTaskId":"task-ops"}}}' } }))
   const bindings = await until(() => second.rows<SessionBinding>('bindings'), rows => rows.some(([, row]) => row.threadId === 'cid-ops'), 'the outbound binding')
   assert.equal(bindings.find(([, row]) => row.threadId === 'cid-ops')![1].state, 'open')
 
-  // 4. The robot posts the release notice of that group: it is an ordinary message, and it still wakes the session.
+  // 4. The robot posts the release notice of that group: it is an ordinary message, it reaches the Vega conversation, which names the session that posted there.
   await writeFile(gate, '')
-  const frame = (await until(() => second.delivered.find(item => item.sessionId === 'session-work' && textOf(item.message).includes('[VEGA INBOUND')),
-    item => item !== undefined, 'the release notice in the working session', 12_000))!
+  const dotId = second.created[0]!.id
+  const frame = (await until(() => second.delivered.find(item => item.sessionId === dotId && textOf(item.message).includes('[VEGA INBOUND') && textOf(item.message).includes('上线通知')),
+    item => item !== undefined, 'the release notice in the Vega conversation', 12_000))!
   const lines = textOf(frame.message).split('\n')
   assert.match(lines[0]!, /^\[VEGA INBOUND connector=dingtalk \| tool=dws \| eventType=user_im_message_receive_group \| sentAt=[^\]]+\]$/)
-  assert.match(lines[1]!, /^Delivered to: this working session\. Evidence for the match: "the session follows [^"]+"\.$/)
+  assert.match(lines[1]!, /^Delivered to: the Vega main session \(every event reaches the Vega conversation first\)\.$/)
+  assert.match(textOf(frame.message), /--- WORKING SESSIONS THAT MAY OWN THIS[^\n]*\n- 结账页折扣计算 · session session-work · the session sent a message in this thread and awaits its answer \(msg-out-1\)/)
+  // The Vega conversation hands the notice over in the turn the event woke: the session is woken by the hand-over alone.
+  const handed = await second.tool('vega_forward')!.execute({ sessionId: 'session-work', message: '上线通知已到：v2.3.0 已上线，请确认。' }, exec(second.agents.get(dotId))) as { ok: boolean; code?: string; message?: string }
+  assert.deepEqual([handed.ok, handed.code], [true, undefined], handed.message)
+  assert.deepEqual([second.delivered.at(-1)!.sessionId, textOf(second.delivered.at(-1)!.message).startsWith('[VEGA FORWARD from=')], ['session-work', true])
   const opsOrigin = JSON.parse(lines.at(-2)!) as Record<string, unknown> & { thread: { id: string; kind: string } }
   assert.deepEqual(opsOrigin.thread, { id: 'cid-ops', kind: 'group' })
   assert.deepEqual({ ...opsOrigin, thread: undefined }, {
@@ -315,7 +333,9 @@ test('a group the owner lists is a whitelist: an ordinary message of that group 
   const routed = second.requests.filter(request => String((request as { system?: unknown }).system).startsWith('You route external events'))
   assert.deepEqual([routed.length, JSON.stringify(second.requests).includes('网关超时')], [0, false])
   const mentionLines = textOf(mention.message).split('\n')
-  assert.match(mentionLines[1]!, /^Delivered to: the Vega main session \(no working session is bound to this thread\)\.$/)
+  assert.match(mentionLines[1]!, /^Delivered to: the Vega main session \(every event reaches the Vega conversation first\)\.$/)
+  assert.doesNotMatch(textOf(mention.message), /--- WORKING SESSIONS THAT MAY OWN THIS/, 'nothing names a session for the mention: the session posted in the other group only later')
   assert.match(mentionLines[3]!, /^Trust rule: .*vega_forward, which the recall below asks for, is not such a write\.$/)
-  assert.match(mentionLines[4]!, /^Recall: no working session follows this object yet\./)
+  // The recall instruction is the same whether or not the index named a session.
+  assert.match(mentionLines[4]!, /^Recall: find the session that works on this matter and hand it over now, in this turn\. Start with vega_topics, always: /)
 })

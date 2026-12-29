@@ -232,7 +232,7 @@ export class UnifiedEventPipeline {
       const decision = decisions[index]!
       const next: InboundTarget = decision.verdict === 'update' && decision.sessionId
         ? { kind: 'work', sessionId: decision.sessionId, ...(decision.evidence ? { evidence: decision.evidence } : {}) }
-        : { kind: 'main', reason: decision.verdict === 'uncertain' ? 'routing was uncertain' : 'no working session is bound to this thread', ...(recall.length ? { recall } : {}) }
+        : { kind: 'main', reason: decision.verdict === 'uncertain' ? 'routing was uncertain' : 'every event reaches the Vega conversation first', ...(recall.length ? { recall } : {}) }
       if (!target || target.kind !== next.kind || (target.kind === 'work' && next.kind === 'work' && target.sessionId !== next.sessionId)) await send()
       target = next
       group.push(event)

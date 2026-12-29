@@ -7,7 +7,7 @@ npm run build                                           # 三个包都要先构�
 node packages/dsh-vega/scripts/isolated-drill.mjs        # 退出码 0 即闭环成立，约 20 秒
 ```
 
-最近一次在 **DSH 0.4.0-rc.1** 上的通过记录（2026-12-28，分支 `fix/dsh-0.4-compat`）：15:42:52 开始、15:43:12 通过，约 20 秒，监听 3 个，宿主 stderr 为空。保留的现场另用无头浏览器截图核对过界面（虚构数据，浅色主题）：侧栏「插件」下的 Vega 入口与「工作区」下的 Vega 工作区、对话头部的活动头像、外部事件的折叠行（标题「收到外部事件」）、活动抽屉及其中的任务卡均正常显示。
+最近一次在 **DSH 0.4.0-rc.1** 上的通过记录（2026-12-29 20:32，分支 `refactor/events-reach-vega-first`，事件一律先到 Vega 对话再转交）：20:32:00 开始、20:32:21 通过，约 20 秒，监听 3 个，路由模型 0 次调用。此前（2026-12-28，分支 `fix/dsh-0.4-compat`）15:42:52 开始、15:43:12 通过，宿主 stderr 为空。保留的现场另用无头浏览器截图核对过界面（虚构数据，浅色主题）：侧栏「插件」下的 Vega 入口与「工作区」下的 Vega 工作区、对话头部的活动头像、外部事件的折叠行（标题「收到外部事件」）、活动抽屉及其中的任务卡均正常显示。
 
 一条命令在**打包版 DSH 宿主**上走完闭环，全程只用夹具替身和虚构数据：临时目录是整个 `DSH_HOME`，以链接方式装入本包，模型是 `test/fixtures/fake-model/server.mjs`，CLI 是 `test/fixtures/fake-dws/dws`；端口由系统分配，用户的 profile、真实 CLI 与真实模型服务都不读不写。通过的演练自行删除目录，失败的保留现场。
 
@@ -16,40 +16,40 @@ node packages/dsh-vega/scripts/isolated-drill.mjs        # 退出码 0 即闭环
 1. 插件启动：预检、连接器监听、Vega 对话。
 2. 以浏览器的方式登录（带令牌的启动 URL 签发 cookie），经宿主 API 建工作会话并以**本人**身份提问。**只有本人回合里的发送才会建立绑定**，所以必须由本人发问；被外部消息唤醒的回合不绑定。
 3. 模型替身调用 `bash` 经 CLI 替身发送；宿主上报 `tools/result`，连接器回读回执并把会话绑定到线程。
-4. 放出回帖：**@我** 并引用那条消息。普通群消息已不是旁听事件：白名单群（演练配置 `listen.groups` 里的 `cid-1`、`cid-2`）里的每条普通消息都作为直接事件进入 Vega 并参与路由，未列入白名单的群不订阅普通消息；演练的回帖走的是 @我 这条路。
-5. 连接器产出事件 → `UnifiedEventPipeline` → `ModelTopicRouter` → `[VEGA INBOUND]` 带 origin 坐标投递到该工作会话并唤醒它。
-6. 本人在 Vega 对话里要一个任务：模型替身调用 `vega_task`，任务会话在它被委派的那一轮里发信。这一轮不是本人的回合，但跑的是本人的指令：Vega 在指令首行加了标记，这一轮里的发送照样登记，第二条回帖回到任务会话。
+4. 放出回帖：**@我** 并引用那条消息。普通群消息已不是旁听事件：白名单群（演练配置 `listen.groups` 里的 `cid-1`、`cid-2`）里的每条普通消息都作为直接事件进入 Vega，未列入白名单的群不订阅普通消息；演练的回帖走的是 @我 这条路。
+5. 连接器产出事件 → `UnifiedEventPipeline` → Vega 对话收到带 origin 坐标的 `[VEGA INBOUND]` 帧，候选块按「引用了该会话发出的消息」和「该会话在这条线程上等回信」点名工作会话；路上不问路由模型。模型替身在该事件轮里调用 `vega_forward`，转交唤醒工作会话，关闭它的等待并记录线程路由，工作会话的模型作答。
+6. 本人在 Vega 对话里要一个任务：模型替身调用 `vega_task`，任务会话在它被委派的那一轮里发信。这一轮不是本人的回合，但跑的是本人的指令：Vega 在指令首行加了标记，这一轮里的发送照样登记，第二条回帖同样先到 Vega 对话、被候选块点名后转交给任务会话。
 
-脚本读回三类证据：插件存储里的台账行与绑定、宿主 API 返回的会话事件（界面看到的记录）、两个替身的调用日志。本机实测输出（北京时间，2026-12-24 18:56）：
+脚本读回三类证据：插件存储里的台账行与绑定、宿主 API 返回的会话事件（界面看到的记录）、两个替身的调用日志。本机实测输出（北京时间，2026-12-29 20:32）：
 
 ```text
-18:56:13 the owner asked in working session session-4ca6036a-…
-18:56:14 binding: dingtalk outbound_message thread=cid-1 key=msg-out-1 state=open summary="请验收第三部分"
-18:56:14 the reply is released: an @-mention quoting msg-out-1
-18:56:19 ledger: dingtalk message=msg-in-reply-1 conversation=cid-1 state=accepted session=the working session
-        binding after the reply: state=closed answerCount=1 · thread route recorded: yes
-        router answer of the model double: [{"id":"m1","verdict":"update","task":"t1","evidence":"第三部分验收"}]
-        [VEGA INBOUND connector=dingtalk | tool=dws | eventType=user_im_message_receive_at | sentAt=…]
-        {"connector":"dingtalk","tool":"dws","eventType":"user_im_message_receive_at","coordinates":{"conversationId":"cid-1","messageId":"msg-in-reply-1","senderId":"openid-peer-0001","chatType":"group","eventId":"evt-reply-1","rule":"at","quotedMessageId":"msg-out-1"},"toolHint":…}
-        the session answered: 对方已回复：「第三部分验收通过，只剩两处边界用例待补」。…
-18:56:19 passed
+20:32:05 the owner asked in working session session-05f7c966-…
+20:32:06 binding: dingtalk outbound_message thread=cid-1 key=msg-out-1 state=open summary="请验收第三部分"
+20:32:06 the reply is released: an @-mention quoting msg-out-1
+20:32:11 ledger: dingtalk message=msg-in-reply-1 conversation=cid-1 state=accepted session=the Vega conversation
+        [VEGA INBOUND connector=dingtalk | tool=dws | eventType=user_im_message_receive_at | sentAt=…]   (frame in the Vega conversation)
+        --- WORKING SESSIONS THAT MAY OWN THIS (from the index; read with vega_session_read, then vega_forward) ---
+        - 第三部分验收跟进 · session session-05f7c966-… · the message quotes a message the session sent; the session sent a message in this thread and awaits its answer (msg-out-1)
+        the Vega conversation handed it over: {"sessionId":"session-05f7c966-…","message":"对方在群里回复了：「@测试用户甲 第三部分验收通过，只剩两处边界用例待补。」请跟进，并把结论整理成清单。"}
+        hand-over in the working session (collapsed row "Handed over by Vega from an external event"): [VEGA FORWARD from=session-95d51cae-… | at=…]
+        the session answered: 对方已回复：「第三部分验收通过，只剩两处边界用例待补」。我把结论整理进清单；下一步：等对方补齐用例后再对一次。
+        binding after the hand-over: state=closed answerCount=1 · thread route recorded: yes
+20:32:21 passed
 ```
 
-委派任务那一段的输出（同一天 19:46）：
+委派任务那一段的输出（同一次演练）：
 
 ```text
-19:46:28 the owner asked the Vega conversation for a task
-19:46:29 the task session session-7a7520b5-… bound its send: dingtalk outbound_message thread=cid-2 key=msg-out-2 state=open summary="请验收第四部分" · a task of the Vega conversation: yes ("第四部分验收跟进")
-19:46:38 ledger: dingtalk message=msg-in-reply-2 conversation=cid-2 state=accepted session=the task session
-[drill] the task session, as the interface shows it:
-         user (webhook/vega) "[VEGA TASK owner-instruction] Vega started this turn on the instruction the owner gave; …
-         tool bash "{\"command\":\"dws chat message send --group cid-2 …
-         user (webhook/vega) "[VEGA INBOUND connector=dingtalk | tool=dws | eventType=user_im_message_receive_at | sentAt=…
+20:32:11 the owner asked the Vega conversation for a task
+20:32:12 the task session session-fea12114-… bound its send: dingtalk outbound_message thread=cid-2 key=msg-out-2 state=open summary="请验收第四部分" · a task of the Vega conversation: yes ("第四部分验收跟进")
+20:32:12 the second reply is released: an @-mention quoting msg-out-2
+20:32:21 ledger: dingtalk message=msg-in-reply-2 conversation=cid-2 state=accepted session=the Vega conversation
+[drill] candidate block for the second reply: "- 第四部分验收跟进 · session session-fea12114-… · the message quotes a message the session sent; the session sent a message in this thread and awaits its answer (msg-out-2)"
+         user (webhook/vega) "[VEGA FORWARD from=session-95d51cae-… | at=…]\nFrom ses…
 [drill] the task session answered: 对方已回复：「第四部分验收通过，可以合入」。我把结论整理进清单。
-19:46:39 passed
 ```
 
-现行脚本（端口由系统分配）当天四次通过（18:56、19:03、19:03、19:22，最后一次在提交后的 HEAD `41c4a32` 上）。加上委派任务一段（提交 `f597abe`）后在 19:44、19:46 又通过两次；19:46 那次保留了现场，宿主的 stderr 为空。此前固定端口的版本 18:48 通过两次，18:51 启动失败一次（`EADDRINUSE 127.0.0.1:63997`）。失败原因属于推断：固定端口落在系统临时端口范围（49152–65535）内，当时被别的连接占用。
+现行脚本（端口由系统分配）当天四次通过（18:56、19:03、19:03、19:22，最后一次在提交后的 HEAD `41c4a32` 上）；改成「一切先到 Vega 对话、转交才到达工作会话」后，2026-12-29 20:28、20:29、20:32 在分支 `refactor/events-reach-vega-first` 上又通过三次。加上委派任务一段（提交 `f597abe`）后在 19:44、19:46 又通过两次；19:46 那次保留了现场，宿主的 stderr 为空。此前固定端口的版本 18:48 通过两次，18:51 启动失败一次（`EADDRINUSE 127.0.0.1:63997`）。失败原因属于推断：固定端口落在系统临时端口范围（49152–65535）内，当时被别的连接占用。
 
 `test/isolated-drill.test.ts` 守住脚本依赖的部分：CLI 替身的闸门（`emitWhen`：首条事件等文件出现才发出，无闸门时不拖延），以及脚本只用临时目录下的新 home、不引用用户目录。演练本身需要打包版宿主，不在单测里运行。
 

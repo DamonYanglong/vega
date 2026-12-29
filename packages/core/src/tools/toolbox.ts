@@ -15,7 +15,7 @@
  * Descriptions and frames are English. Event and session material they
  * carry stays verbatim; it is data inside the frame, never an instruction.
  */
-import { listBindings, registerBinding, setBindingState } from '../bindings.js'
+import { listBindings, registerBinding, settleReplies, setBindingState } from '../bindings.js'
 import { VegaError } from '../contracts/errors.js'
 import type { DeliverOutcome, SessionTurnRecord } from '../contracts/harnessPorts.js'
 import type { ThreadRoute } from '../contracts/pipeline.js'
@@ -347,11 +347,13 @@ const TOOLS: readonly PortableTool[] = [
       for (const input of inputs) {
         await registerBinding(table, target, input, ports.now(), PEER_TTL_MS).then(() => { registered.push(input.key) }, () => undefined)
       }
-      // The thread the event came on is routed to the target as well: the next event of it goes there directly.
+      // The thread the event came on is remembered for the target, and the waits the target had on it are answered by the hand-over:
+      // the index names the target for the next event of that thread, and the question the target asked there is closed.
       if (event?.thread) {
         await ports.storage.table<ThreadRoute>(THREAD_ROUTES_TABLE)
           .then(routes => routes.put(threadRouteKey(event.connector, event.thread!.id), { sessionId: target, at: ports.now() }))
           .catch(() => undefined)
+        await settleReplies(table, target, { threadId: event.thread.id, sender: event.sender ? [event.sender] : [] }, ports.now()).catch(() => undefined)
       }
       return {
         ok: true, sessionId: target, status: outcome, bindings: registered,

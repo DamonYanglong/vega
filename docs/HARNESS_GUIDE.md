@@ -13,7 +13,7 @@ implementation; every section below points to its code.
 
 ```text
                     ┌────────────────────────── @vega/core ──────────────────────────┐
- connectors ─emit─▶ │ UnifiedEventPipeline ─▶ ModelTopicRouter ─▶ TopicIndex          │
+ connectors ─emit─▶ │ UnifiedEventPipeline ─▶ VegaFirstRouter · TopicIndex            │
                     │ HandoffService · PortableToolbox · PreflightDoctor · VegaRuntime │
                     └───────────────▲──────────────────────────────▲───────────────────┘
                         HarnessPorts│ (JSON data only)             │schemas() / run()
@@ -53,7 +53,7 @@ The kernel asks for these tables:
 |---|---|---|
 | `bindings` | `VegaRuntime`, tools, migration | `SessionBinding`: what each session owns or waits for |
 | `event_ledger` | `UnifiedEventPipeline` | HMAC-keyed ledger of ingested events |
-| `thread_routes` | `UnifiedEventPipeline` | Last session a thread was routed to |
+| `thread_routes` | `vega_forward` | Last session a thread was handed over to; the index reads it back for a day |
 | `topic_profiles` | `TopicProfileStore` | Topic cards per session |
 | `secrets` | host | The dedupe key |
 
@@ -79,13 +79,15 @@ interface LlmPort {
 `PortableLlmRequest` names a model by id (omit it for the host's primary
 model), carries `system`, `messages`, `maxTokens`, `temperature`,
 `reasoning: 'low' | 'medium' | 'high'`, `timeoutMs` and a `json` flag. The
-router asks for `low` reasoning and a strict time-out on every recall call; a
-model that does not answer in time falls back to the primary model and then to
-the main session, never to a hang.
+topic cards of the index ask for `low` reasoning and a strict time-out on
+every call; a model that does not answer in time falls back to the primary
+model and then leaves the card as it was, never to a hang.
 
-The fast model is chosen by the host. `ModelTopicRouter` takes `fastModel` as
+The fast model is chosen by the host. `TopicIndex` takes `fastModel` as
 `model` or `provider:model`; the DSH adapter passes `auto`, a route the host
-resolves to a lightweight model of the same provider.
+resolves to a lightweight model of the same provider. (`ModelTopicRouter`
+remains in the kernel for a host that wants a model to route; the DSH host
+does not use it: every event reaches the main session, see section 7.)
 
 ## 3. Sessions
 
@@ -101,7 +103,7 @@ interface SessionPort {
 
 - `list` returns what the owner sees as conversations: id, title, workspace,
   model, working directory, last activity. Leave out hidden, archived and
-  subagent sessions; the router must never see a session the owner cannot
+  subagent sessions; the index must never name a session the owner cannot
   open.
 - `readTurns` is read-only history. It must never start a turn. Return turns
   oldest first, limited to the most recent `limit` turns, each with `role`,
@@ -192,7 +194,7 @@ Tool errors are stable: `OWNER_TURN_REQUIRED`, `TURN_CHANGED`,
 const { ports, issueOwnerToken, releaseOwnerToken } = createHarnessAdapter({ ctx, services, host, anchorSession })
 const stack = await createUnifiedStack({
   ports,
-  mainSession: () => dotSession(),       // the standing conversation; never receives routed events
+  mainSession: () => dotSession(),       // the standing conversation; receives every event
   fastModel: 'auto',
   partitionOf: id => partitions.get(id),
   connector: id => catalog.get(id),
@@ -203,8 +205,11 @@ const stack = await createUnifiedStack({
 await stack.stop()                       // flushes queued events, releases timers
 ```
 
-`createUnifiedStack` builds the profile store, the topic index, the router,
-the pipeline, the handoff service and the toolbox over one set of ports.
+`createUnifiedStack` builds the profile store, the topic index, the
+`VegaFirstRouter` (every batch goes to the main session; the frame names the
+sessions the index found and the main session hands matters over with
+`vega_forward`), the pipeline, the handoff service and the toolbox over one
+set of ports.
 Connecting it to live events is the host's step: hand `pipeline.ingest` to
 `VegaRuntime` (section 10) and register the portable tools. The DSH host runs
 only this stack (`packages/dsh-vega/src/plugin.ts`): its earlier inbound path
@@ -313,15 +318,17 @@ the kernel imports nothing from it. `@vega/connectors` ships `dingtalk`,
 - **`bindingsChanged(bindings)`** is called once the bindings a connector
   returned are stored, so a connector that follows what a session dispatched
   reads them now and not at its next poll.
-- **An answer closes the waits.** When an event reaches a working session,
-  the pipeline closes the waits that session had on the thread and on the
-  sender (`settleReplies` in `packages/core/src/bindings.ts`) and records the
-  thread route, so the next message of that thread finds the session again
-  for four hours.
+- **A hand-over closes the waits.** When the main session hands an event
+  over with `vega_forward`, the hand-over closes the waits the target had on
+  the thread and on the sender (`settleReplies` in
+  `packages/core/src/bindings.ts`) and records the thread route; the index
+  reads the route back for a day and names the session for the next event of
+  that thread.
 - **`hooks.settled(events, outcome)`** tells the host how every direct batch
-  ended: `work` reached a working session, `main` went to the main session
-  (nothing matched, or the working session refused it), `held` was kept back
-  from every model because its text tried to steer the assistant. A batch
+  ended: `main` went to the main session (every batch, unless it was held),
+  `work` reached a working session (only when a host routes with another
+  `EventRouter`), `held` was kept back from every model because its text
+  tried to steer the assistant. A batch
   whose outcome is unknown is not reported.
 - **Several streams of one kind** are told apart by `id`
   (`JsonlConnectorOptions.id`); `partition()` keeps the cursors and bindings
@@ -347,9 +354,11 @@ the kernel imports nothing from it. `@vega/connectors` ships `dingtalk`,
    host it is one command, `node packages/dsh-vega/scripts/isolated-drill.mjs`
    (the package has to be built): a fresh home, a fake CLI and a fake model,
    fictional data only. It proves the closed loop, connector event →
-   pipeline → router → `[VEGA INBOUND]` with the origin coordinates in the
-   session that sent the message the reply quotes, and reads the result back
-   from the ledger, the bindings and the events of the session. Copy its
+   pipeline → `[VEGA INBOUND]` with the origin coordinates in the Vega
+   conversation, whose candidate block names the session that sent the
+   message the reply quotes, then `vega_forward` to that session, and reads
+   the result back from the ledger, the bindings and the events of both
+   sessions. Copy its
    shape for another host. Two rules bound what such a drill can show: only
    a send in the turn of the owner binds a session, so the drill has to ask
    as the owner; and an ordinary group message enters Vega only when its group
