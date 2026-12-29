@@ -377,11 +377,15 @@ function stripNonDwsHeredocs(command: string): string | undefined {
 export function parseScriptedDwsSend(command: string): SendCommand | ReplyCommand | undefined {
   if (typeof command !== 'string' || !command.trim() || command.length > 32_768) return undefined
   const withoutHeredocs = stripNonDwsHeredocs(command)
-  if (!withoutHeredocs || withoutHeredocs.includes('<<')) return undefined
-  const normalized = withoutHeredocs.replace(/\\\r?\n/g, ' ')
+  const normalized = (withoutHeredocs ?? '').replace(/\\\r?\n/g, ' ')
+  // `MSG=$(cat <<'EOF' … EOF)` leaves `MSG=$(cat __HEREDOC__)`: the variable holds a literal text, so `$MSG` may stand for a body.
+  const assigned = assignedHeredocVariables(normalized)
   const totalVerbs = [...normalized.matchAll(/\bdws\b[\s\S]{0,120}?\bchat\b[\s\S]{0,40}?\bmessage\b[\s\S]{0,40}?(?<![-\w])(?:send|reply)(?![\w-])/g)]
+  // Nothing survives the stripping: the send may sit inside an interpreter's heredoc, which the wrapped path reads from the raw text.
+  if (totalVerbs.length === 0) return parseWrappedDwsSend(command)
+  if (!withoutHeredocs || withoutHeredocs.includes('<<')) return undefined
   if (totalVerbs.length !== 1) return undefined
-  const clauses = extractUnquotedSendClauses(normalized)
+  const clauses = extractUnquotedSendClauses(assigned.text)
   if (clauses.length !== 1) return undefined
   let clause = clauses[0]!
   // Replace safe command substitutions in body arguments (e.g. --content "$(cat /tmp/msg.txt)"); never replace target arguments such as --user / --open-dingtalk-id / --conversation-id
@@ -389,8 +393,60 @@ export function parseScriptedDwsSend(command: string): SendCommand | ReplyComman
     /(--(?:content|text|title))(?:=|[ \t]+)(?:"\$\([^"\n`]+\)"|\$\([^)\n`]+\))/g,
     '$1 "__SCRIPT_BODY__"'
   )
+  // Replace the variables a literal heredoc was assigned to, in body arguments only: a variable in a target keeps its `$` and is rejected below.
+  for (const name of assigned.names) {
+    clause = clause.replace(new RegExp(`(--(?:content|text|title))(?:=|[ \\t]+)"?\\$\\{?${name}\\}?"?`, 'g'), '$1 "__SCRIPT_BODY__"')
+  }
   // If it comes from OUT=$(dws ... 2>&1), strip the trailing stream redirection
   clause = clause.replace(/[ \t]+(?:[12]>&[12]|2>\/dev\/null)[ \t]*$/, '').trim()
   const parsed = parseDwsSend(clause)
   return isSendCommand(parsed) ? parsed : undefined
+}
+
+/**
+ * The assignments a stripped heredoc left behind, `NAME=$(cat __HEREDOC__)` (the closing parenthesis may sit on the next line).
+ * The body is never read: what matters is that `$NAME` is a literal text and not the result of a command. The assignments
+ * are removed from the script so that the send clause is extracted from what remains.
+ */
+function assignedHeredocVariables(normalized: string): { names: string[]; text: string } {
+  const names: string[] = []
+  const text = normalized.replace(
+    /^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*"?\$\(cat __HEREDOC__[ \t]*(?:\n[ \t]*)?\)"?[ \t]*(?:#.*)?$/gm,
+    (_match, name: string) => {
+      names.push(name)
+      return ''
+    },
+  )
+  return { names, text }
+}
+
+/** An interpreter the send is wrapped in: its arguments cannot be read from the text. */
+const WRAPPER = /\b(?:python[0-9.]*|node|os\.system|subprocess\.)\b/
+const SEND_VERB = /\bdws\b[\s\S]{0,120}?\bchat\b[\s\S]{0,40}?\bmessage\b[\s\S]{0,40}?(?<![-\w])send(?![\w-])/g
+/** `--conversation-id cid`, `--conversation-id=cid`, `--conversation-id 'cid'` as a shell word, or `"--conversation-id","cid"` as list items. */
+const CONVERSATION_ID = /(?:--conversation-id[ \t]*(?:=|[ \t]+)[ \t]*["']?|--conversation-id["']?[ \t]*,[ \t]*["'])([^\s"'\[\](),;]+)/g
+const PROFILE_LITERAL = /(?:--profile[ \t]*(?:=|[ \t]+)[ \t]*["']?|--profile["']?[ \t]*,[ \t]*["'])([^\s"'\[\](),;]+)/
+
+/**
+ * A `dws chat message send` wrapped in an interpreter (a python heredoc, `python -c`, …). Nothing of the arguments is
+ * parsed: the read-back after the send verifies the message in its conversation, so the only thing taken from the text
+ * is the literal `--conversation-id` next to the single send verb (and a literal `--profile`, when there is one).
+ * A dry run, two sends, a conversation id that is not a literal, or a `--profile` that is not a literal are rejected.
+ */
+export function parseWrappedDwsSend(command: string): SendCommand | undefined {
+  if (typeof command !== 'string' || !command.trim() || command.length > 32_768) return undefined
+  if (!WRAPPER.test(command)) return undefined
+  const verbs = [...command.matchAll(SEND_VERB)]
+  if (verbs.length !== 1) return undefined
+  const verb = verbs[0]!
+  const rest = command.slice((verb.index ?? 0) + verb[0].length)
+  const nextDws = rest.search(/\bdws\b/)
+  // Only what belongs to this send: up to the next dws call, at most 600 characters.
+  const window = rest.slice(0, Math.min(nextDws >= 0 ? nextDws : rest.length, 600))
+  if (/--dry[-_]?run\b/.test(window)) return undefined
+  const conversations = [...new Set([...window.matchAll(CONVERSATION_ID)].map(match => match[1]!))].filter(isValidId)
+  if (conversations.length !== 1) return undefined
+  const profile = PROFILE_LITERAL.exec(window)?.[1]
+  if (profile !== undefined && !(profile.split(':').length === 2 && profile.split(':').every(isValidId))) return undefined
+  return { kind: 'send', target: { type: 'group', value: conversations[0]! }, ...(profile !== undefined ? { profile } : {}) }
 }

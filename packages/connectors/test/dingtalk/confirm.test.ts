@@ -200,13 +200,20 @@ test('本人开放 ID：已学到且与详情一致 → 通过；已学到但详
   assert.ok(first.kind === 'artifact' && first.selfOpenId === SELF_OPEN, '首次无任何标记：账号已核对，出站作者即本人，学习其开放 ID')
 })
 
-test('会话类型：群 flag 指向单聊且不是 reply → ignored；对 --user 发到了群 → ignored；conversation-info 读不到 singleChat → deferred', async () => {
+test('会话类型：按会话 id 发到了单聊且不是 reply → 按单聊登记、对端名取会话标题、不猜开放 ID；对 --user 发到了群 → ignored；conversation-info 读不到 singleChat → deferred', async () => {
   const single = deps([
     when(a => a[2] === 'query-send-status', sendStatus()),
     when(a => a[1] === '+messages-mget', detail()),
     when(a => a[2] === '--conversation-id', convInfo(CID, true)),
   ])
-  assert.deepEqual(await confirmOutbound(single.deps, input(SEND_GROUP.replace(GCID, CID))), { kind: 'ignored', reason: 'group-flag-on-single-chat' })
+  const toSingle = await confirmOutbound(single.deps, input(SEND_GROUP.replace(GCID, CID)))
+  assert.equal(toSingle.kind, 'artifact')
+  if (toSingle.kind === 'artifact') {
+    assert.equal(toSingle.artifact.chatType, 'o2o')
+    assert.equal(toSingle.artifact.conversationId, CID)
+    assert.equal(toSingle.artifact.peerName, 'Alice')
+    assert.equal(toSingle.artifact.peerId, undefined)
+  }
 
   const userInGroup = deps([
     when(a => a[2] === 'query-send-status', sendStatus({ openConversationId: GCID })),
@@ -456,5 +463,100 @@ test('复合脚本前置 cat heredoc 准备消息文件后调用 dws chat messag
     assert.equal(confirmed.artifact.chatType, 'o2o')
     assert.equal(confirmed.artifact.id, OUT)
     assert.equal(confirmed.artifact.peerId, peerOpen)
+  }
+})
+
+test('复合脚本把正文放进变量 heredoc（MSG=$(cat <<\'EOF\' … EOF) 再 --text "$MSG"）：tag 带不带引号都视为字面正文，按目标会话回读当次本人消息登记；目标用变量、正文变量未经 heredoc 赋值、两次 send、预演仍拒绝', async () => {
+  const script = [
+    "MSG=$(cat <<'EOF'",
+    '重新审了一遍 d77769a2f，这次在本地跑了协议相关的单测，finance 17 个 + management 7 个全部通过。',
+    '',
+    '【已落实】',
+    '- 站内信删干净了，代码里没有残留',
+    'EOF',
+    ')',
+    `dws chat message send --conversation-id ${CID} --text "$MSG" --format json 2>&1`,
+    `dws chat message list --conversation-id ${CID} --limit 5 --format json 2>&1 | head -3`,
+  ].join('\n')
+  // 严格解析器保持保守；脚本解析器解出目标会话，正文不进入结果
+  assert.equal(parseDwsSend(script).kind, 'unparsed')
+  assert.deepEqual(parseScriptedDwsSend(script), { kind: 'send', target: { type: 'group', value: CID } })
+  assert.deepEqual(parseScriptedDwsSend(script.replace("<<'EOF'", '<<EOF')), { kind: 'send', target: { type: 'group', value: CID } })
+  // 目标来自变量、正文变量没有 heredoc 赋值、两次 send、预演：一律拒绝
+  assert.equal(parseScriptedDwsSend(script.replace(`--conversation-id ${CID}`, '--conversation-id "$CID"')), undefined)
+  assert.equal(parseScriptedDwsSend(script.replace('"$MSG"', '"$BODY"')), undefined)
+  assert.equal(parseScriptedDwsSend(script + `\ndws chat message send --conversation-id ${CID} --text "$MSG" --format json`), undefined)
+  assert.equal(parseScriptedDwsSend(script.replace('--format json 2>&1', '--format json --dry-run')), undefined)
+  // heredoc 与 dws 写在同一行仍拒绝
+  assert.equal(parseScriptedDwsSend(`dws chat message send --conversation-id ${CID} --text "$(cat <<'EOF'\nx\nEOF\n)" --format json`), undefined)
+
+  // stdout 被后续命令覆盖、无 openTaskId：按目标会话回读近 90 秒本人消息并 mget 核验
+  const text = '重新审了一遍 d77769a2f，这次在本地跑了协议相关的单测，finance 17 个 + management 7 个全部通过。'
+  const scripted = deps([
+    when(a => a[0] === 'profile' && a[1] === 'list', profileList(PROFILE)),
+    when(a => a[1] === 'conversation-info' && a[2] === '--conversation-id', convInfo(CID, true)),
+    when(a => a[1] === 'message' && a[2] === 'list', detail({ text })),
+    when(a => a[1] === '+messages-mget', detail({ text })),
+    when(a => a[1] === 'conversation-info' && a[2] === '--conversation-id', convInfo(CID, true)),
+  ], { observedAt: T0 + 30_000, selfOpenId: SELF_OPEN })
+  const confirmed = await confirmOutbound(scripted.deps, {
+    sessionId: 'sess-heredoc-var',
+    parsed: parseScriptedDwsSend(script)!,
+    stdout: 'send ok\nmessages today: 3\n',
+    exitCode: 0,
+    scripted: true,
+  })
+  assert.equal(confirmed.kind, 'artifact')
+  if (confirmed.kind === 'artifact') {
+    assert.equal(confirmed.artifact.id, OUT)
+    assert.equal(confirmed.artifact.conversationId, CID)
+    // The conversation named by its id is a one-to-one chat: registered as such, the peer named by the conversation title.
+    assert.equal(confirmed.artifact.chatType, 'o2o')
+    assert.equal(confirmed.artifact.peerName, 'Alice')
+    assert.equal(confirmed.artifact.peerId, undefined)
+  }
+})
+
+test('解释器包裹的发送（python3 heredoc 里 subprocess 列表参数调 dws chat message send）：不解析参数，只认唯一 send 动词旁的字面 --conversation-id，按回读登记；预演、两次 send、会话 id 不是字面量、只有 list 没有 send 仍拒绝', async () => {
+  const script = [
+    "python3 - <<'PYEOF'",
+    'import subprocess',
+    'msg = """重新审了一遍 d77769a2f',
+    '',
+    '【已落实】"""',
+    `r = subprocess.run(["dws","chat","message","send","--conversation-id","${CID}","--text",msg,"--format","json"],capture_output=True,text=True)`,
+    'print("send exit=",r.returncode)',
+    'PYEOF',
+  ].join('\n')
+  assert.equal(parseDwsSend(script).kind, 'unparsed')
+  assert.deepEqual(parseScriptedDwsSend(script), { kind: 'send', target: { type: 'group', value: CID } })
+  // os.system 的 shell 字符串形态同样只取字面会话 id
+  assert.deepEqual(parseScriptedDwsSend(`python3 - <<'PYEOF'\nimport os\nos.system("dws chat message send --conversation-id '${CID}' --text 'x' --format json")\nPYEOF`), { kind: 'send', target: { type: 'group', value: CID } })
+  assert.equal(parseScriptedDwsSend(script.replace('"--format"', '"--dry-run","--format"')), undefined)
+  assert.equal(parseScriptedDwsSend(script.replace('print("send exit=",r.returncode)', `print("send exit=",r.returncode)\nsubprocess.run(["dws","chat","message","send","--conversation-id","${CID}","--text","x"])`)), undefined)
+  assert.equal(parseScriptedDwsSend(script.replace(`"--conversation-id","${CID}",`, '')), undefined)
+  assert.equal(parseScriptedDwsSend(script.replace(`"--conversation-id","${CID}",`, '"--conversation-id",CID,')), undefined)
+  assert.equal(parseScriptedDwsSend(`python3 - <<'PYEOF'\nimport subprocess\nsubprocess.run(["dws","chat","message","list","--conversation-id","${CID}"])\nPYEOF`), undefined)
+
+  // stdout 只有脚本自己的打印，没有回执：同样按目标会话回读
+  const text = '重新审了一遍 d77769a2f\n\n【已落实】'
+  const scripted = deps([
+    when(a => a[0] === 'profile' && a[1] === 'list', profileList(PROFILE)),
+    when(a => a[1] === 'conversation-info' && a[2] === '--conversation-id', convInfo(CID, true)),
+    when(a => a[1] === 'message' && a[2] === 'list', detail({ text })),
+    when(a => a[1] === '+messages-mget', detail({ text })),
+    when(a => a[1] === 'conversation-info' && a[2] === '--conversation-id', convInfo(CID, true)),
+  ], { observedAt: T0 + 30_000, selfOpenId: SELF_OPEN })
+  const confirmed = await confirmOutbound(scripted.deps, {
+    sessionId: 'sess-wrapped-send',
+    parsed: parseScriptedDwsSend(script)!,
+    stdout: 'send exit= 0\nmessages today: 3\n',
+    exitCode: 0,
+    scripted: true,
+  })
+  assert.equal(confirmed.kind, 'artifact')
+  if (confirmed.kind === 'artifact') {
+    assert.equal(confirmed.artifact.id, OUT)
+    assert.equal(confirmed.artifact.conversationId, CID)
   }
 })
