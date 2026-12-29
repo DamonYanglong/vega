@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BindingRouter, INBOUND_TRUST_RULE_MAIN, UnifiedEventPipeline } from '../src/index.js'
+import { BindingRouter, INBOUND_TRUST_RULE_MAIN, recallCandidates, UnifiedEventPipeline } from '../src/index.js'
 import type { TopicCandidate } from '../src/index.js'
 import { event, fakeKernel, MIN, T0 } from './support/kernel.js'
 
@@ -39,7 +39,10 @@ function setup(candidates: TopicCandidate[] | Error, now = () => NOW) {
     candidates: async () => { if (candidates instanceof Error) throw candidates; return candidates },
     now,
   })
-  const pipeline = new UnifiedEventPipeline({ ports: kernel.ports, router, mainSession: async () => MAIN })
+  const pipeline = new UnifiedEventPipeline({
+    ports: kernel.ports, router, mainSession: async () => MAIN,
+    candidates: async () => { if (candidates instanceof Error) throw candidates; return candidates },
+  })
   return { kernel, pipeline }
 }
 
@@ -105,6 +108,34 @@ test('a one-to-one thread stays with the session that took it for a day; a group
   assert.deepEqual(groupLate.kernel.delivered.map(item => item.sessionId), [MAIN])
 })
 
+test('the frame to the main session names the working sessions that may own the matter, with why; an unrelated event gets no such block', async t => {
+  const owner = candidate({
+    bindings: [],
+    anchors: [],
+    expectations: [{ peer: '钰洁', question: 'dev 环境的截断和悬浮效果验收得怎么样' }],
+    profile: { sessionId: WORK, stamp: 'v1', goal: '推进需求1044794的验收，等钰洁在 dev 环境确认', tags: ['1044794', 'WEI-1998'], peers: ['钰洁'], open: ['钰洁对dev环境的产品验收反馈'], aliases: [], anchors: ['1044794', 'WEI-1998'], updatedAt: T0 },
+  })
+  const { kernel, pipeline } = setup([owner])
+  t.after(() => pipeline.stop())
+  await pipeline.ingest(event({ id: 'mid-in-0005', summary: '1044794 确认', actor: { id: 'ou-yujie-0001', name: '郭钰洁', isSelf: false }, thread: { id: 'cid-o2o-yujie', kind: 'dm' } }))
+  assert.deepEqual(kernel.delivered.map(item => item.sessionId), [MAIN])
+  const lines = kernel.delivered[0]!.payload.text.split('\n')
+  const block = lines.findIndex(line => line.startsWith('--- WORKING SESSIONS THAT MAY OWN THIS'))
+  assert.ok(block > lines.findIndex(line => line.startsWith('Recall: ')), 'the candidates follow the recall instruction')
+  assert.equal(lines[block + 1], `- 结账页折扣计算 · session ${WORK} · goal: 推进需求1044794的验收，等钰洁在 dev 环境确认 · identifier 1044794 in the message; 郭钰洁 is a peer of the session; the session waits for an answer from 郭钰洁`)
+  assert.equal(lines[block + 2], '')
+  assert.match(lines[block + 3]!, /^--- MESSAGES /)
+  // The identifier may sit in the thread rather than in the message itself.
+  const fromThread = recallCandidates({ candidates: [owner], events: [event({ id: 'mid-in-0006', summary: '确认', actor: { id: 'ou-yujie-0001', name: '郭钰洁', isSelf: false }, thread: { id: 'cid-o2o-yujie', kind: 'dm' } })], context: [{ id: 'ctx-1', at: T0, author: '郭钰洁', text: '提了的呀 1044794' }], now: NOW })
+  assert.deepEqual(fromThread.map(item => item.why[0]), ['identifier 1044794 in the thread'])
+  // A matter no session names gets no block: the recall line alone asks for vega_topics.
+  const other = setup([owner])
+  t.after(() => other.pipeline.stop())
+  await other.pipeline.ingest(issueNotice())
+  assert.deepEqual(other.kernel.delivered.map(item => item.sessionId), [MAIN])
+  assert.equal(other.kernel.delivered[0]!.payload.text.includes('WORKING SESSIONS THAT MAY OWN'), false)
+})
+
 test('an event nothing is bound to goes to the main session with the recall instruction and the thread in its origin block', async t => {
   const { kernel, pipeline } = setup([candidate()])
   t.after(() => pipeline.stop())
@@ -116,7 +147,13 @@ test('an event nothing is bound to goes to the main session with the recall inst
   assert.deepEqual(lines.slice(1, 2), ['Delivered to: the Vega main session (no working session is bound to this thread).'])
   assert.equal(lines[3], INBOUND_TRUST_RULE_MAIN)
   assert.match(lines[4]!, /^Recall: no working session follows this object yet\./)
-  assert.deepEqual(lines.slice(5, 7), ['', '--- MESSAGES (1, newest event last) ---'])
+  // The sender is a peer of the session in the index: the frame names it, so the model reads rather than recalls.
+  assert.deepEqual(lines.slice(5, 8), [
+    '--- WORKING SESSIONS THAT MAY OWN THIS (from the index; read with vega_session_read, then vega_forward) ---',
+    `- 结账页折扣计算 · session ${WORK} · Alice is a peer of the session`,
+    '',
+  ])
+  assert.equal(lines[8], '--- MESSAGES (1, newest event last) ---')
   assert.match(text, /Recall: no working session follows this object yet\. .*vega_topics.*vega_session_read.*vega_forward/s)
   // The thread is machine coordinates too: the frame names it, so the turn it wakes can bind the object to the session Vega picks.
   const origin = text.split('\n').find(line => line.startsWith('{"connector"'))

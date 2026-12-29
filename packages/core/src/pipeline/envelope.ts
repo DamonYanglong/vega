@@ -8,10 +8,11 @@ import type { DeliverPayload } from '../contracts/harnessPorts.js'
 import { escapeControls, escapeStructured, oneLine, truncate } from '../contracts/text.js'
 import type { ThreadContextItem, VegaEvent } from '../contracts/vegaEvent.js'
 import { formatBeijing } from '../contracts/time.js'
+import type { RecallCandidate } from '../routing/candidates.js'
 
 export type InboundTarget =
   | { kind: 'work'; sessionId: string; evidence?: string }
-  | { kind: 'main'; reason: string; held?: boolean }
+  | { kind: 'main'; reason: string; held?: boolean; recall?: readonly RecallCandidate[] }
 
 export interface InboundInput {
   events: readonly VegaEvent[]
@@ -75,6 +76,13 @@ export function composeInboundEnvelope(input: InboundInput): DeliverPayload {
   lines.push(input.target.kind === 'main' ? INBOUND_TRUST_RULE_MAIN : INBOUND_TRUST_RULE)
   // The recall is the last instruction before the messages: it is the one thing a frame to the main session asks for.
   if (input.target.kind === 'main') lines.push(RECALL_LINE)
+  // What the index itself found follows the instruction: the model reads these sessions, it does not have to recall them.
+  if (input.target.kind === 'main' && input.target.recall?.length) {
+    lines.push('--- WORKING SESSIONS THAT MAY OWN THIS (from the index; read with vega_session_read, then vega_forward) ---')
+    for (const candidate of input.target.recall) {
+      lines.push(`- ${oneLine(candidate.title)} · session ${candidate.sessionId}${candidate.goal ? ` · goal: ${oneLine(candidate.goal)}` : ''} · ${candidate.why.join('; ')}`)
+    }
+  }
   lines.push('', `--- MESSAGES (${events.length}, newest event last) ---`)
   for (const event of events) {
     lines.push(line(`@${author(event)}`, event.timestamp, event.summary, event.thread?.quote?.text))

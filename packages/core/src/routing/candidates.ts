@@ -99,6 +99,58 @@ export function knownPeer(name: string | undefined, texts: readonly string[], bi
   return namedIn(name, [...texts, ...bindings.map(binding => binding.peer ?? '')])
 }
 
+/** A working session that may own an event nothing is bound to, with the signals that say so. */
+export interface RecallCandidate {
+  sessionId: string
+  title: string
+  goal?: string
+  /** One short phrase per signal: an identifier in the message or in the thread, the sender among the session's peers, an open question to that sender. */
+  why: string[]
+}
+
+/**
+ * The sessions that may own an event on strong signals only: an identifier of the session (transcript or card) occurs in
+ * the message or in the thread, the sender is one of its peers, or it waits for an answer from the sender. Weak signals
+ * such as shared words are left to the model, which reads the candidates with `vega_session_read`.
+ */
+export function recallCandidates(input: PrefilterInput, limit = 3): RecallCandidate[] {
+  const { candidates, events, context } = input
+  if (!events.length) return []
+  const first = events[0]!
+  const said = equiv(saidOf(events))
+  const contextSaid = equiv(context.filter(item => !isUnsafeText(item.text)).map(item => item.text).join(' '))
+  const sender = first.actor?.name ?? first.actor?.id
+  const scored: Array<RecallCandidate & { score: number }> = []
+  for (const candidate of candidates) {
+    if (!candidate.routable) continue
+    const profile = candidate.profile
+    const why: string[] = []
+    const anchors = [...new Set([...candidate.anchors, ...(profile?.anchors ?? []), ...(profile?.tags.filter(strongAnchor) ?? [])])]
+    const identifiers = anchors.filter(anchor => {
+      const key = equiv(anchor.trim())
+      return key.length >= 3 && (said.includes(key) || contextSaid.includes(key))
+    })
+    for (const anchor of identifiers.slice(0, 2)) why.push(`identifier ${anchor.trim()} ${said.includes(equiv(anchor.trim())) ? 'in the message' : 'in the thread'}`)
+    const peers = [...(profile?.peers ?? []), ...candidate.bindings.map(binding => binding.peer ?? '')]
+    const peer = sender !== undefined && namedIn(sender, peers)
+    if (peer) why.push(`${sender} is a peer of the session`)
+    const expecting = sender === undefined ? [] : candidate.expectations.filter(item => item.peer !== undefined && namedIn(sender, [item.peer]))
+    if (expecting.length) why.push(`the session waits for ${expecting.length === 1 ? 'an answer' : 'answers'} from ${sender}`)
+    if (!why.length) continue
+    scored.push({
+      sessionId: candidate.sessionId,
+      title: candidate.title,
+      ...(profile?.goal && !isUnsafeText(profile.goal) ? { goal: snippet(profile.goal, 160) } : {}),
+      why,
+      score: identifiers.length * 3 + (peer ? 2 : 0) + expecting.length,
+    })
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({ score: _score, ...rest }) => rest)
+}
+
 export interface PrefilterInput {
   candidates: readonly TopicCandidate[]
   events: readonly VegaEvent[]
