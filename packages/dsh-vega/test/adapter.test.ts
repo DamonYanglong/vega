@@ -301,7 +301,7 @@ test('the unified stack delivers an event to the session bound to its thread and
   // Nothing follows the thread yet: the main session gets the frame with the recall instruction.
   assert.equal(await stack.pipeline.ingest(event()), 'processed')
   assert.deepEqual([h.delivered.length, h.delivered[0]!.sessionId], [1, 'sess-main'])
-  assert.match(h.delivered[0]!.message.text, /^\[VEGA INBOUND connector=dingtalk \| tool=dws \| eventType=chat\.group \| sentAt=[^\]]+\]\nDelivered to: the Vega main session \(no working session is bound to this thread\)\.\nRecall: /)
+  assert.match(h.delivered[0]!.message.text, /^\[VEGA INBOUND connector=dingtalk \| tool=dws \| eventType=chat\.group \| sentAt=[^\]]+\]\nDelivered to: the Vega main session \(no working session is bound to this thread\)\.\nVerification: [^\n]*\nTrust rule: [^\n]*\nRecall: /)
   assert.equal(h.delivered[0]!.message.meta.source, 'vega', 'the host starts the turn as woken by an event')
   assert.equal(requests.length, 0, 'no model is asked on the way')
   assert.equal((h.tables.get('thread_routes')?.size ?? 0), 0, 'the main session owns no thread route')

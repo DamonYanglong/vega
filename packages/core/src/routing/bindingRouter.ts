@@ -43,7 +43,8 @@ export class BindingRouter implements EventRouter {
       }
       // Thread continuity needs a session that may still be matched: recent and not closed (`activeThreadFor` checks).
       const taker = candidates.find(candidate => activeThreadFor(candidate, event, now) !== undefined)
-      return taker ? { verdict: 'update', sessionId: taker.sessionId, evidence: 'this session took this thread within the last hours' } : { verdict: 'none' }
+      const evidence = `this session took this thread within the last ${event.thread?.kind === 'dm' ? 'day' : 'hours'}`
+      return taker ? { verdict: 'update', sessionId: taker.sessionId, evidence } : { verdict: 'none' }
     })
   }
 }

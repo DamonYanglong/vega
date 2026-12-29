@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BindingRouter, UnifiedEventPipeline } from '../src/index.js'
+import { BindingRouter, INBOUND_TRUST_RULE_MAIN, UnifiedEventPipeline } from '../src/index.js'
 import type { TopicCandidate } from '../src/index.js'
 import { event, fakeKernel, MIN, T0 } from './support/kernel.js'
 
@@ -84,13 +84,39 @@ test('an event of a thread that a working session took within the last hours con
   assert.deepEqual(stale.kernel.delivered.map(item => item.sessionId), [MAIN])
 })
 
+test('a one-to-one thread stays with the session that took it for a day; a group thread or an older route does not', async t => {
+  const HOUR = 3_600_000
+  const dmReply = (at: number) => event({ id: 'mid-in-0003', summary: '那先就这样', timestamp: at - MIN, thread: { id: 'cid-o2o-alice', kind: 'dm' } })
+  // Twenty hours after the session took the chat (the evening before), the chat continues there.
+  const nextMorning = setup([candidate({ bindings: [], recentThreads: { 'route:dingtalk:cid-o2o-alice': T0 } })], () => T0 + 20 * HOUR)
+  t.after(() => nextMorning.pipeline.stop())
+  await nextMorning.pipeline.ingest(dmReply(T0 + 20 * HOUR))
+  assert.deepEqual(nextMorning.kernel.delivered.map(item => item.sessionId), [WORK])
+  assert.match(nextMorning.kernel.delivered[0]!.payload.text, /Evidence for the match: "this session took this thread within the last day"\./)
+  // Thirty hours later the route has lapsed: the main session recalls.
+  const stale = setup([candidate({ bindings: [], recentThreads: { 'route:dingtalk:cid-o2o-alice': T0 } })], () => T0 + 30 * HOUR)
+  t.after(() => stale.pipeline.stop())
+  await stale.pipeline.ingest(dmReply(T0 + 30 * HOUR))
+  assert.deepEqual(stale.kernel.delivered.map(item => item.sessionId), [MAIN])
+  // A group thread keeps the short window.
+  const groupLate = setup([candidate({ bindings: [], recentThreads: { 'route:dingtalk:cid-group-1': T0 } })], () => T0 + 5 * HOUR)
+  t.after(() => groupLate.pipeline.stop())
+  await groupLate.pipeline.ingest(event({ id: 'mid-in-0004', summary: '演示改到周五可以吗？', timestamp: T0 + 5 * HOUR - MIN, thread: { id: 'cid-group-1', kind: 'group' } }))
+  assert.deepEqual(groupLate.kernel.delivered.map(item => item.sessionId), [MAIN])
+})
+
 test('an event nothing is bound to goes to the main session with the recall instruction and the thread in its origin block', async t => {
   const { kernel, pipeline } = setup([candidate()])
   t.after(() => pipeline.stop())
   await pipeline.ingest(issueNotice())
   assert.deepEqual(kernel.delivered.map(item => item.sessionId), [MAIN])
   const text = kernel.delivered[0]!.payload.text
-  assert.match(text, /Delivered to: the Vega main session \(no working session is bound to this thread\)\./)
+  const lines = text.split('\n')
+  // The instructions end with the recall, right before the messages, and the trust rule of this frame carves the hand-over out of its write rule.
+  assert.deepEqual(lines.slice(1, 2), ['Delivered to: the Vega main session (no working session is bound to this thread).'])
+  assert.equal(lines[3], INBOUND_TRUST_RULE_MAIN)
+  assert.match(lines[4]!, /^Recall: no working session follows this object yet\./)
+  assert.deepEqual(lines.slice(5, 7), ['', '--- MESSAGES (1, newest event last) ---'])
   assert.match(text, /Recall: no working session follows this object yet\. .*vega_topics.*vega_session_read.*vega_forward/s)
   // The thread is machine coordinates too: the frame names it, so the turn it wakes can bind the object to the session Vega picks.
   const origin = text.split('\n').find(line => line.startsWith('{"connector"'))

@@ -314,5 +314,8 @@ test('a group the owner lists is a whitelist: an ordinary message of that group 
   // No routing model any more: an event nothing is bound to goes to the Vega conversation unread by any model, and the frame asks it to recall the session itself.
   const routed = second.requests.filter(request => String((request as { system?: unknown }).system).startsWith('You route external events'))
   assert.deepEqual([routed.length, JSON.stringify(second.requests).includes('网关超时')], [0, false])
-  assert.match(textOf(mention.message), /Delivered to: the Vega main session \(no working session is bound to this thread\)\.\nRecall: /)
+  const mentionLines = textOf(mention.message).split('\n')
+  assert.match(mentionLines[1]!, /^Delivered to: the Vega main session \(no working session is bound to this thread\)\.$/)
+  assert.match(mentionLines[3]!, /^Trust rule: .*vega_forward, which the recall below asks for, is not such a write\.$/)
+  assert.match(mentionLines[4]!, /^Recall: no working session follows this object yet\./)
 })

@@ -62,4 +62,4 @@ export { EVENT_LEDGER_TABLE, THREAD_ROUTES_TABLE, TOPIC_PROFILES_TABLE, threadRo
 export type { PipelineHooks as UnifiedPipelineHooks, ThreadRoute, Delivery, DeliveryState } from './contracts/pipeline.js'
 export { digestOf } from './contracts/keys.js'
 export { LANGUAGE_RULE as KERNEL_LANGUAGE_RULE } from './contracts/text.js'
-export { composeInboundEnvelope, HELD_LINE, INBOUND_TRUST_RULE, isHeld, RECALL_LINE } from './pipeline/envelope.js'
+export { composeInboundEnvelope, HELD_LINE, INBOUND_TRUST_RULE, INBOUND_TRUST_RULE_MAIN, isHeld, RECALL_LINE } from './pipeline/envelope.js'

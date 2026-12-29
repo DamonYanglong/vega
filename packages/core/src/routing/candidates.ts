@@ -37,20 +37,31 @@ export interface TopicCandidate {
 export const FULL_LIMIT = 30
 export const PREFILTER = 10
 const THREAD_WINDOW_MS = 4 * 3_600_000
+/**
+ * A one-to-one chat is one matter for longer: the session that took it in the evening is the one the chat continues
+ * with the next morning. A group thread changes subject more often and keeps the short window.
+ */
+const DM_THREAD_WINDOW_MS = 24 * 3_600_000
 const RECENT_CONTEXT = 4
 const RECENT_CONTEXT_WINDOW_MS = 300_000
+
+/** How long a thread route of this event's kind keeps a session eligible for continuity. */
+export function threadWindowFor(event: VegaEvent | undefined): number {
+  return event?.thread?.kind === 'dm' ? DM_THREAD_WINDOW_MS : THREAD_WINDOW_MS
+}
 
 /** Resolves thread continuity strictly for the incoming event's own connector and thread id. */
 export function activeThreadFor(candidate: TopicCandidate, event: VegaEvent | undefined, now: number): { at: number } | undefined {
   if (!candidate.routable) return undefined
+  const window = threadWindowFor(event)
   if (candidate.recentThreads !== undefined) {
     if (!event?.thread?.id) return undefined
     const at = candidate.recentThreads[threadRouteKey(event.origin.connector, event.thread.id)]
-    return at !== undefined && at <= now + 120_000 && now - at <= THREAD_WINDOW_MS ? { at } : undefined
+    return at !== undefined && at <= now + 120_000 && now - at <= window ? { at } : undefined
   }
   if (candidate.activeThread !== undefined) {
     const { at } = candidate.activeThread
-    return at <= now + 120_000 && now - at <= THREAD_WINDOW_MS ? candidate.activeThread : undefined
+    return at <= now + 120_000 && now - at <= window ? candidate.activeThread : undefined
   }
   return undefined
 }
