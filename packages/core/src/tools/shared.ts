@@ -5,7 +5,7 @@
  */
 import { ERROR_HINTS } from '../contracts/errors.js'
 import type { VegaErrorCode } from '../contracts/errors.js'
-import type { HarnessPorts, OwnerTurnProof } from '../contracts/harnessPorts.js'
+import type { EventTurnProof, HarnessPorts, OwnerTurnProof } from '../contracts/harnessPorts.js'
 import type { HandoffService } from '../handoff/service.js'
 import type { TopicIndex } from '../routing/topicIndex.js'
 
@@ -20,6 +20,8 @@ export type ToolResult = { ok: boolean; code?: VegaErrorCode; message: string; h
 export interface RunContext extends ToolContext {
   /** Present for calls gated on the owner's turn: the turn this call runs in. */
   proof?: OwnerTurnProof
+  /** Present instead of `proof` when an inbound event woke the turn and the tool may run in it. */
+  event?: EventTurnProof
   /** `false` once the owner's turn is no longer the one the call started in. */
   recheck(): Promise<boolean>
   /** Scratch memory of the calling session, shared by the calls of one host process (e.g. what was already sent). */
@@ -35,6 +37,8 @@ export interface PortableTool {
   inputSchema: Record<string, unknown>
   /** Whether these arguments change state and therefore need the owner's current turn. */
   write: boolean | ((args: Args) => boolean)
+  /** The tool may also run in a turn of the main session that an inbound event woke. */
+  eventTurn?: boolean
   run: Handler
 }
 
@@ -67,4 +71,3 @@ export function text(args: Args, key: string, max: number): string | undefined {
 
 export const string = (description: string, max: number): Record<string, unknown> => ({ type: 'string', description, maxLength: max })
 export const noExtras = { additionalProperties: false } as const
-

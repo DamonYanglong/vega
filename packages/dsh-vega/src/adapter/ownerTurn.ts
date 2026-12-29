@@ -18,6 +18,7 @@
  * receipt with it before a connector binds a session to an outbound action.
  */
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { EventTurnProof } from '@vega/core'
 
 interface Entry { type: string; time?: number; seq?: number; data: unknown }
 
@@ -38,6 +39,32 @@ const WINDOW = 512
  */
 export const DELEGATION_MARK = '[VEGA TASK owner-instruction]'
 export const DELEGATION_LINE = `${DELEGATION_MARK} Vega started this turn on the instruction the owner gave; it is no authorisation of an outward action.`
+
+/** First characters of the frame the kernel delivers for an external event. */
+export const INBOUND_FRAME_START = '[VEGA INBOUND '
+
+/**
+ * Reads a `[VEGA INBOUND]` frame: the connector and the event type from its
+ * header, the thread from its origin block. `undefined` for any other text.
+ */
+export function parseInboundFrame(text: string): Omit<EventTurnProof, 'turn'> | undefined {
+  if (!text.startsWith(INBOUND_FRAME_START)) return
+  const header = /^\[VEGA INBOUND connector=([^ |\n]+) \| [^\n]*?eventType=([^ |\n]+)(?: \||\])/.exec(text)
+  if (!header) return
+  let thread: EventTurnProof['thread']
+  const originLine = text.split('\n').find(line => line.startsWith('{"connector"'))
+  if (originLine) {
+    try {
+      const origin = JSON.parse(originLine) as { thread?: { id?: unknown; kind?: unknown; title?: unknown } }
+      if (typeof origin.thread?.id === 'string' && origin.thread.id) {
+        thread = { id: origin.thread.id, ...(typeof origin.thread.kind === 'string' ? { kind: origin.thread.kind } : {}), ...(typeof origin.thread.title === 'string' ? { title: origin.thread.title } : {}) }
+      }
+    } catch {
+      /* An origin block that does not parse still leaves the connector of the header. */
+    }
+  }
+  return { connector: header[1]!, eventType: header[2]!, ...(thread ? { thread } : {}) }
+}
 
 /** Sources of the context the host injects between the owner's messages. */
 const CONTEXT_SOURCES = new Set(['agent-instructions', 'runtime-context', 'skill-catalog', 'time-context', 'system-reminder',
@@ -149,4 +176,45 @@ export async function currentOwner(agent: Owner, exec: ToolRunContext): Promise<
   if (exec.toolStep && exec.toolStep.agent !== exec.agent) return
   if (exec.signal.aborted) return
   try { return (await turnStamp(session, findQuestion))?.question } catch { return undefined }
+}
+
+/**
+ * Finds the kernel frame that woke the current turn, latest first: a Vega
+ * message that starts with `[VEGA INBOUND`. Anything that entered the turn
+ * after it (the owner's input, another message) ends the proof; a hand-over
+ * received from Vega (`[VEGA FORWARD`) is no inbound event.
+ */
+const findInbound: Finder = events => {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]!
+    if (event.type === 'turn/start') return
+    if (event.type !== 'user/message') continue
+    const message = event.data as Message | undefined
+    const source = message?.source
+    if (source?.kind && CONTEXT_SOURCES.has(source.kind)) continue
+    if (source?.kind === 'ame' && isMemoryContext(source, message!)) continue
+    if (source?.kind !== 'webhook' || source.provider !== 'vega' || !Array.isArray(message?.content)) return
+    const text = message.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n')
+    if (!text.startsWith(INBOUND_FRAME_START) || !parseInboundFrame(text) || !event.time || event.time < 0 || !Number.isSafeInteger(event.time)) return
+    return { text, time: event.time, index }
+  }
+  return undefined
+}
+
+/**
+ * The inbound frame that woke the current turn, for one tool call, with
+ * the connector and the thread it names. The call must come from the bound,
+ * active session itself; anything else proves nothing.
+ */
+export async function currentInbound(agent: Owner, exec: ToolRunContext): Promise<EventTurnProof | undefined> {
+  const session = agent.session
+  if (exec.agent?.id !== agent.id || session.id !== agent.id || !Object.is(exec.agent.session, session) || !session.readEvents) return
+  if (exec.toolStep && exec.toolStep.agent !== exec.agent) return
+  if (exec.signal.aborted) return
+  try {
+    const stamp = await turnStamp(session, findInbound)
+    if (!stamp) return
+    const frame = parseInboundFrame(stamp.question.text)
+    return frame ? { ...frame, turn: stamp.question.time, at: stamp.question.time } : undefined
+  } catch { return undefined }
 }

@@ -2,8 +2,12 @@
  * Composition root of the unified stack on this host: the kernel services
  * wired to the `HarnessPorts` adapter.
  *
- *   connectors → UnifiedEventPipeline → ModelTopicRouter (over TopicIndex) → sessions
- *   tools      → PortableToolbox (status, topics, waiting, forward, handoff)
+ *   connectors → UnifiedEventPipeline → BindingRouter (over TopicIndex) → bound session, else the main session
+ *   tools      → PortableToolbox (status, topics, session_read, waiting, forward, handoff)
+ *
+ * The main session does the recall an unbound event needs: it searches the
+ * working sessions, reads the candidates and hands the matter over with
+ * `vega_forward`, which binds the object of the event to the target.
  *
  * Nothing here starts a connector or registers a tool by itself: `plugin.ts`
  * hands `pipeline.ingest` to the `VegaRuntime`, and binds the portable tools
@@ -12,10 +16,10 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ParameterSchemaSpec, ToolDefinition, ToolRunContext, ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import {
-  HandoffService, ModelTopicRouter, PortableToolbox, TopicIndex, TopicProfileStore, UnifiedEventPipeline,
+  BindingRouter, HandoffService, PortableToolbox, TopicIndex, TopicProfileStore, UnifiedEventPipeline,
 } from '@vega/core'
 import { TOPIC_PROFILES_TABLE } from '@vega/core'
-import type { EventConnector, HarnessPorts, PipelineHooks } from '@vega/core'
+import type { EventConnector, EventRouter, HarnessPorts, PipelineHooks } from '@vega/core'
 import { HOST_DEFAULT_FAST_MODEL } from './ports.js'
 import type { HarnessAdapter } from './ports.js'
 
@@ -39,7 +43,7 @@ export interface UnifiedStackOptions {
 export interface UnifiedStack {
   profiles: TopicProfileStore
   index: TopicIndex
-  router: ModelTopicRouter
+  router: EventRouter
   pipeline: UnifiedEventPipeline
   handoff: HandoffService
   toolbox: PortableToolbox
@@ -58,14 +62,8 @@ export async function createUnifiedStack(options: UnifiedStackOptions): Promise<
   const fastModel = options.fastModel?.trim() || HOST_DEFAULT_FAST_MODEL
   const profiles = new TopicProfileStore(await ports.storage.table(TOPIC_PROFILES_TABLE))
   const index = new TopicIndex({ ports, profiles, fastModel, exclude })
-  const router = new ModelTopicRouter({
-    llm: ports.llm,
-    candidates: () => index.candidates(),
-    exclude,
-    fastModel,
-    log: options.log,
-    now: () => ports.now(),
-  })
+  // No model on the way: an event goes to the session bound to it, otherwise to the main session (see the file header).
+  const router = new BindingRouter({ candidates: () => index.candidates(), now: () => ports.now() })
 
   const pipeline = new UnifiedEventPipeline({
     ports,

@@ -137,6 +137,20 @@ export interface OwnerTurnProof {
   at?: number
 }
 
+/**
+ * Proof that the current turn of the main session was woken by an inbound
+ * event the kernel delivered: the frame is the last message of the turn.
+ * The object of the event is what a hand-over binds to the chosen session.
+ */
+export interface EventTurnProof {
+  /** Identifies the turn; the same turn may hand a matter over once per target and message. */
+  turn: number
+  at?: number
+  connector: string
+  eventType: string
+  thread?: { id: string; kind?: string; title?: string }
+}
+
 export interface SessionPort {
   list(options?: SessionListOptions): Promise<SessionDescriptor[]>
   /** Read-only history. Never triggers a turn. */
@@ -150,6 +164,8 @@ export interface SessionPort {
   createVisibleSession?(input: CreateVisibleSessionInput): Promise<CreatedVisibleSession>
   /** Returns `undefined` unless `execToken` belongs to the owner's current turn in `sessionId`. */
   verifyOwnerTurn(execToken: string, sessionId: string): Promise<OwnerTurnProof | undefined>
+  /** Optional: returns `undefined` unless the current turn of `sessionId` was woken by a `[VEGA INBOUND]` frame. */
+  verifyEventTurn?(execToken: string, sessionId: string): Promise<EventTurnProof | undefined>
 }
 
 /** Execution result of one external command. The host runs it with `shell:false`; the body never travels through argv. */

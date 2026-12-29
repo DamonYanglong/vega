@@ -168,9 +168,8 @@ test('bound replies route to the working session while unrelated group chatter f
   host.ctx.emit('tools/result', { ...bashExec('probe send --to demo', 'session-owner'), agent: host.agents.get('session-owner') }, bashForegroundResult({ exitCode: 0 }))
   await until(() => host.rows<SessionBinding>('bindings').length, length => length === 1, 'the binding of the send')
   assert.equal(await probe.context!.emit(event()), 'processed')
-  await until(async () => host.requests.length, count => count === 1, 'the routing request')
 
-  // A message of another sender about another matter in another room has zero candidate overlap and goes straight to the main session without wasting a model call.
+  // A message of another sender about another matter in another room goes to the main session as well: no model is asked on the way.
   assert.equal(await probe.context!.emit(event({
     id: 'probe-other', thread: { id: 'other-room', kind: 'group' }, actor: { id: 'u-other', name: '测试同事丙', isSelf: false },
     summary: '周五团建报名开始', body: '周五团建报名开始',
@@ -182,7 +181,7 @@ test('bound replies route to the working session while unrelated group chatter f
     'both inbound deliveries',
   )
   assert.deepEqual(inbound, ['session-owner', dotId])
-  assert.equal(host.requests.length, 1, 'unrelated group chatter from an unknown sender makes no extra routing model call')
+  assert.equal(host.requests.length, 0, 'no routing model call at all')
   assert.equal(await probe.context!.emit(event()), 'duplicate')
 
   // Once the plugin stopped, its remote is gone with it: the gateway has no method left to call.

@@ -15,7 +15,7 @@ export { ERROR_CODE_BY_STATUS, PreflightError, defineReport, errorCodeOf, isRead
 export type {
   HarnessPorts, StoragePort, LlmPort, PortableLlmMessage, PortableLlmRequest, PortableModelInfo, SessionPort, SessionDescriptor, SessionToolCall,
   SessionTurnRecord, SessionListOptions, TurnReadOptions, DeliverPayload, DeliverPayloadKind, DeliveryMode, CreateVisibleSessionInput, CreatedVisibleSession,
-  OwnerTurnProof, ProcessPort, HarnessCapabilities, LogLevel, DeliverOptions, DeliverOutcome, RunOptions, RunResult, SpawnHandle, SpawnSink,
+  OwnerTurnProof, EventTurnProof, ProcessPort, HarnessCapabilities, LogLevel, DeliverOptions, DeliverOutcome, RunOptions, RunResult, SpawnHandle, SpawnSink,
 } from './contracts/harnessPorts.js'
 export type * from './contracts/eventConnector.js'
 export type { ConnectorBindingAccess, ConnectorBindingFilter, ConnectorBindingPatch, ConnectorCursor, ConnectorEnv, ConnectorRuntimeContext, ObservedToolExecution } from './contracts/eventConnector.js'
@@ -43,6 +43,8 @@ export type { BuildProfileInput, BuildProfileOptions, TopicProfile, TopicProfile
 export { FULL_LIMIT, PREFILTER, activeThreadFor, boundToEvent, knownPeer, namedIn, prefilterCandidates, saidOf } from './routing/candidates.js'
 export type { TopicCandidate, PrefilterInput } from './routing/candidates.js'
 export { DEFAULT_ROUTER_TIMEOUT_MS, ModelTopicRouter, ROUTER_SYSTEM, parseDecisions } from './routing/router.js'
+export { BindingRouter } from './routing/bindingRouter.js'
+export type { BindingRouterOptions } from './routing/bindingRouter.js'
 export type { ModelTopicRouterOptions } from './routing/router.js'
 export { identifiersOf, mcpIdentifiers, anchorsOfTurns } from './routing/anchors.js'
 export { TopicIndex } from './routing/topicIndex.js'
@@ -60,4 +62,4 @@ export { EVENT_LEDGER_TABLE, THREAD_ROUTES_TABLE, TOPIC_PROFILES_TABLE, threadRo
 export type { PipelineHooks as UnifiedPipelineHooks, ThreadRoute, Delivery, DeliveryState } from './contracts/pipeline.js'
 export { digestOf } from './contracts/keys.js'
 export { LANGUAGE_RULE as KERNEL_LANGUAGE_RULE } from './contracts/text.js'
-export { composeInboundEnvelope, HELD_LINE, INBOUND_TRUST_RULE, isHeld } from './pipeline/envelope.js'
+export { composeInboundEnvelope, HELD_LINE, INBOUND_TRUST_RULE, isHeld, RECALL_LINE } from './pipeline/envelope.js'

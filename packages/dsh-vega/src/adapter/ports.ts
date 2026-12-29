@@ -23,7 +23,7 @@ import type {
   StoragePort, TurnReadOptions,
 } from '@vega/core'
 import { isolatedText } from './llm.js'
-import { currentOwner, sessionOwnerTurn } from './ownerTurn.js'
+import { currentInbound, currentOwner, sessionOwnerTurn } from './ownerTurn.js'
 import type { Owner, Question } from './ownerTurn.js'
 import type { HostPorts, OutboundMessage } from '../contract.js'
 import { vegaDomain, type HostServices } from '../ports.js'
@@ -382,6 +382,11 @@ export function createHarnessAdapter(options: HarnessAdapterOptions): HarnessAda
       if (!entry || entry.sessionId !== sessionId) return undefined
       const question = await currentOwner(entry.agent, entry.exec)
       return question ? { userText: question.text, turn: question.time, at: question.time } : undefined
+    },
+    async verifyEventTurn(execToken: string, sessionId: string) {
+      const entry = ownerTurns.get(execToken)
+      if (!entry || entry.sessionId !== sessionId) return undefined
+      return currentInbound(entry.agent, entry.exec)
     },
   }
   if (!options.createVisibleSession && services.sessionController?.create) {
